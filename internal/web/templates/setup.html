@@ -1,0 +1,15 @@
+{{define "content"}}
+<section class="card narrow">
+  <h1>Welcome</h1>
+  <p>This server has no accounts yet. Create the first one; it becomes the administrator, who sets up the AI
+    model and can add other people later.</p>
+  <form method="post" action="{{.Base}}/setup" class="stack">
+    <label>Username <input name="username" required maxlength="64" autocomplete="username" value="{{with .Data}}{{index . "username"}}{{end}}"></label>
+    <label>Your name <input name="display_name" maxlength="100" value="{{with .Data}}{{index . "display_name"}}{{end}}"></label>
+    <label>Password <span class="hint">at least 10 characters</span>
+      <input type="password" name="password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
+    <label>Password again <input type="password" name="password2" required minlength="10" maxlength="256" autocomplete="new-password"></label>
+    <button>Create account</button>
+  </form>
+</section>
+{{end}}

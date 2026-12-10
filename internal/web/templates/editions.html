@@ -1,0 +1,10 @@
+{{define "content"}}
+<h1>Back issues</h1>
+{{if .Data}}
+<ul class="issues">
+  {{range .Data}}<li><a href="{{$.Base}}/editions/{{.}}">{{.}}</a></li>{{end}}
+</ul>
+{{else}}
+<p class="empty-note">No papers yet.</p>
+{{end}}
+{{end}}

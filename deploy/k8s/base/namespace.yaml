@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: paper
+  labels:
+    kubernetes.io/metadata.name: paper
+    # Pod Security "restricted": no root, no privilege escalation, no extra
+    # capabilities, no host access.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

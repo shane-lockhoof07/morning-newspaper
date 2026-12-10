@@ -1,0 +1,116 @@
+# The Morning Edition
+
+A personal morning newspaper, put together overnight by **your own AI model**.
+
+Every night it gathers the day's material: news feeds, the subjects you care about, weather,
+and (optionally) your calendar and mail. A model running on a computer you own reads the
+stories and turns them into a short, calm paper that's ready when you wake up. It has a
+front page, one section per subject, your day and your inbox. When you're done reading,
+there's nothing more to scroll.
+
+- **Private by default.** Calendar and mail are only ever read by your own model. A cloud
+  model is optional, off by default, and limited to what you allow.
+- **Set up in the browser.** Sources, interests, preferences, the AI model, the schedule,
+  phone notifications and Google are all configured in the app, with step-by-step help. No
+  config files.
+- **It learns what you like.** It learns from "More like this" and "Less like this" on each
+  story, and once a week it writes down what it has learned. You can read and edit that note.
+- **Read it anywhere.** It works in a phone browser or on a desktop. It also has an
+  e-reader version and an EPUB download for Kobo, Kindle and e-book apps. It works without
+  JavaScript.
+
+## What goes into the paper
+
+| Source | How you add it |
+|---|---|
+| **Interests** | Describe a subject ("Archaeology: digs and discoveries, not politics"). Every night the paper searches the news for it, from any publisher, and shows who wrote each story. |
+| **Sites and feeds** | Paste a site's address. The paper finds its news feed, or follows the site through news search if it has none. |
+| **Weather** | Search for your town. |
+| **Google Calendar and Gmail** | Optional, read-only. See [Google](#google-optional). |
+
+For each new story, the paper reads the article on the publisher's site, so the AI
+summarises the story itself and not just its headline. Pictures are fetched by your server
+and served from it, so your browser never contacts the publishers.
+
+## Try it
+
+macOS / Linux:
+
+```sh
+PAPER_DEMO=true PAPER_SECURE_COOKIES=false PAPER_DB=./data/paper.db PAPER_ADDR=127.0.0.1:8080 go run ./cmd/paper
+```
+
+Windows (PowerShell):
+
+```powershell
+$env:PAPER_DEMO = "true"; $env:PAPER_SECURE_COOKIES = "false"; $env:PAPER_DB = "./data/paper.db"; $env:PAPER_ADDR = "127.0.0.1:8080"
+go run ./cmd/paper
+```
+
+Open http://127.0.0.1:8080/paper/ and sign in as `demo` / `demo-password`. Demo mode uses
+sample data and never calls out.
+
+Without `PAPER_DEMO`, the first visit asks you to create the administrator account.
+
+## Setting it up for real
+
+1. **Run the server** somewhere that's always on, such as a Raspberry Pi, a home server or
+   an old laptop. Set `PAPER_MASTER_KEYS` (make one with `paper new-master-key`) so tokens
+   and keys are stored encrypted. Kubernetes manifests are in [`deploy/k8s`](deploy/k8s), and
+   `deploy/k8s-update.sh` builds and rolls out on a single-node k3s.
+2. **Set up your AI model** in *Settings › AI*. Use [Ollama](https://ollama.com) on any
+   computer with a decent GPU; a 4B model such as `qwen3.5:4b` writes a paper in under a
+   minute on an 8 GB card. The page shows whether the model is connected.
+   - On a Windows PC, [`pc/setup-ollama.ps1`](pc/setup-ollama.ps1) opens Ollama to your
+     server and nothing else.
+   - [`pc/ollama-at-boot.ps1`](pc/ollama-at-boot.ps1) starts Ollama when the PC boots, so
+     the paper still gets written after Windows Update restarts the PC.
+   - Optionally, an **embedding model** (for example `nomic-embed-text`) lets ranking compare
+     each story with the ones you liked.
+3. **Set the schedule** in *Settings › AI*: when the paper is made, in your time zone, and
+   how long to wait for the AI computer.
+4. **Add sources and interests** in *Settings › Sources*, and say what you want from the
+   paper in *Settings › Preferences*.
+5. **Phone notifications** (optional): install the free [ntfy](https://ntfy.sh) app,
+   subscribe to a long random topic and paste its address in *Preferences*. You get "Your
+   paper has been delivered!" at the time you choose, and tapping it opens the paper.
+6. Press **Make today's paper now** to see it straight away.
+
+If the AI isn't available overnight, you still get a plain paper with headlines and
+summaries as published, and a banner explaining why. One button rewrites it with your model,
+or with the cloud model if you allow that.
+
+## Google (optional)
+
+Google needs a sign-in that belongs to your server. *Settings › Google* walks the
+administrator through it step by step, in about 10 minutes, and shows the exact address to
+register. Two things matter:
+
+- Open the page through an **https address on a real domain name**, for example your
+  Tailscale name ending in `.ts.net`. Google refuses bare names such as `myserver`, and
+  addresses on your network such as `192.168.x.x`.
+- **Publish** the app in Google's console. While it's in "Testing", Google ends access after
+  7 days.
+
+Then each reader presses **Connect Google**. Access is read-only, and **Disconnect** deletes
+everything the paper collected from it.
+
+## Commands
+
+```
+paper [serve]          run the web app (and the nightly schedule)
+paper nightly          gather everything and write everyone's paper now
+paper collect          fetch every enabled source now
+paper edition          make today's paper from what was collected
+paper create-user      add a user from the terminal
+paper new-master-key   print a key for PAPER_MASTER_KEYS
+paper migrate          apply database migrations and exit
+```
+
+The few settings that can't be made in the browser are environment variables, listed at the
+top of [`cmd/paper/main.go`](cmd/paper/main.go).
+
+## Credits
+
+Inspired by [kobo-morning-paper](https://github.com/jstriblet/kobo-morning-paper), a morning
+paper for e-ink built the same way: a home server that reads the news for you overnight.

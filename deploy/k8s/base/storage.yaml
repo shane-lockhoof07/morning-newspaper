@@ -1,0 +1,17 @@
+# The database: one SQLite file on a local volume (SQLite needs real file
+# locks, never NFS/SMB). local-path deletes the volume with its claim, so
+# after the first bind set the PV to Retain:
+#   PV=$(kubectl get pvc paper-db -n paper -o jsonpath='{.spec.volumeName}')
+#   kubectl patch pv "$PV" -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paper-db
+  namespace: paper
+  labels: { app.kubernetes.io/component: storage }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi

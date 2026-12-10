@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+<title>{{.Title}} · The Morning Edition</title>
+<link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
+<link rel="apple-touch-icon" href="{{.Base}}/static/apple-touch-icon.png">
+<link rel="stylesheet" href="{{.Base}}/static/style.css">
+</head>
+<body>
+{{if .Demo}}<div class="demo-banner">Demo mode: sample data, nothing is fetched and no model is called.</div>{{end}}
+<header class="masthead">
+  <div class="dateline">{{.Today}}</div>
+  <a class="nameplate" href="{{.Base}}/">The Morning Edition</a>
+  {{if .User}}
+  <nav class="topnav">
+    <a href="{{.Base}}/">Today</a>
+    <a href="{{.Base}}/editions/">Back issues</a>
+    <a href="{{.Base}}/settings/sources">Settings</a>
+    <form method="post" action="{{.Base}}/logout" class="inline"><button class="link">Sign out</button></form>
+  </nav>
+  {{end}}
+</header>
+<main>
+{{if .Error}}<p class="msg error" role="alert">{{.Error}}</p>{{end}}
+{{if .Notice}}<p class="msg notice" role="status">{{.Notice}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>

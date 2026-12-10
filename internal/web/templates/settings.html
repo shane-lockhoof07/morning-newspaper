@@ -1,0 +1,412 @@
+{{define "content"}}
+{{$b := .Base}}{{$d := .Data}}{{$f := $d.Form}}
+<h1>Settings</h1>
+<nav class="tabs">
+  {{range $d.Tabs}}<a href="{{$b}}/settings/{{.ID}}"{{if eq .ID $d.Tab}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+
+{{if eq $d.Tab "sources"}}
+<section>
+  <p class="lede">Where your paper gets its material. Each source is checked overnight.
+    <span class="badge private">private</span> sources are only ever read by your own AI model, never a cloud one.</p>
+
+  {{if $d.Sources}}
+  <table class="list">
+    <thead><tr><th>Source</th><th>Type</th><th>Last check</th><th></th></tr></thead>
+    <tbody>
+    {{range $d.Sources}}
+    <tr{{if not .Enabled}} class="off"{{end}}>
+      <td><strong>{{.Name}}</strong>
+        {{if eq .Kind "rss"}}<br><span class="hint">{{index .Config "url"}}{{with index .Config "topic"}} · {{.}}{{end}}</span>{{end}}
+        {{if eq .Kind "search"}}<br><span class="hint">{{with index .Config "site"}}following {{.}} through news search{{else}}searching for “{{index .Config "query"}}”{{end}}{{with index .Config "description"}} · {{.}}{{end}}{{if index .Config "site"}}{{with index .Config "topic"}} · {{.}}{{end}}{{end}}</span>{{end}}
+        {{if eq .Kind "weather"}}<br><span class="hint">{{index .Config "latitude"}}, {{index .Config "longitude"}} · {{index .Config "units"}}</span>{{end}}
+        {{if eq .Kind "workout"}}<br><span class="hint">{{index .Config "url"}} · token {{if .HasSecret "token"}}saved{{else}}not set{{end}}</span>{{end}}
+        {{if .ItemCount}}<br><span class="hint">{{.ItemCount}} item{{if ne .ItemCount 1}}s{{end}} · latest: <em>{{.LatestItem}}</em></span>{{end}}
+      </td>
+      <td>{{.KindLabel}} {{if eq .Privacy "private"}}<span class="badge private">private</span>{{end}}</td>
+      <td>{{if .LastRunAt}}{{if eq .LastStatus "ok"}}OK{{else}}<span class="bad">Failed</span>: {{.LastError}}{{end}}{{else}}<span class="hint">not yet</span>{{end}}</td>
+      <td class="actions">
+        <form method="post" action="{{$b}}/settings/sources/{{.ID}}/check" class="inline"><button class="link">Check now</button></form>
+        <form method="post" action="{{$b}}/settings/sources/{{.ID}}/toggle" class="inline">
+          <input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+          <button class="link">{{if .Enabled}}Pause{{else}}Resume{{end}}</button></form>
+        <form method="post" action="{{$b}}/settings/sources/{{.ID}}/delete" class="inline">
+          <button class="link danger">Remove</button></form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="empty-note">No sources yet. Add some below.</p>
+  {{end}}
+
+  <h2>Add a source</h2>
+  <details class="add"{{if eq (index $f "kind") "search"}} open{{end}}>
+    <summary>Something you're interested in</summary>
+    <p class="hint">Describe a subject and the paper searches the news for it every night, from any publisher. Each
+      story shows who published it, so you find out who covers what you like.</p>
+    <form method="post" action="{{$b}}/settings/sources/add" class="stack">
+      <input type="hidden" name="kind" value="search">
+      <label>Name <span class="hint">also its section in the paper</span>
+        <input name="name" required maxlength="60" placeholder="e.g. Archaeology" value="{{index $f "name"}}"></label>
+      <label>What you like about it <span class="hint">optional; your AI model uses this to pick the best stories</span>
+        <textarea name="description" rows="3" maxlength="1000" placeholder="e.g. New excavations, ancient DNA, lost cities and how people lived. Not treasure-hunting TV shows.">{{index $f "description"}}</textarea></label>
+      <label>Search words <span class="hint">optional; the name is used if blank. Use OR between alternatives and a
+        minus to exclude, e.g. <code>archaeology OR excavation -game</code></span>
+        <input name="query" maxlength="200" value="{{index $f "query"}}"></label>
+      <div class="row">
+        <label>News from <select name="region">{{range regions}}<option value="{{.Code}}"{{if eq (index $f "region") .Code}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq .Label "Normal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      </div>
+      <button>Add interest</button>
+    </form>
+  </details>
+
+  <details class="add"{{if eq (index $f "kind") "rss"}} open{{end}}>
+    <summary>A specific site</summary>
+    <p class="hint">Paste the address of a news site or blog you like. The paper finds its news feed for you.</p>
+    <form method="post" action="{{$b}}/settings/sources/add" class="stack">
+      <input type="hidden" name="kind" value="rss">
+      <label>Site address <input name="url" type="url" required placeholder="https://www.smithsonianmag.com" value="{{index $f "url"}}"></label>
+      <label>Name <input name="name" maxlength="100" placeholder="e.g. Ars Technica" value="{{index $f "name"}}"></label>
+      <label>Topic <span class="hint">optional, e.g. Technology</span><input name="topic" maxlength="60" value="{{index $f "topic"}}"></label>
+      <button>Add feed</button>
+    </form>
+  </details>
+
+  <details class="add"{{if or (eq (index $f "kind") "weather") $d.PlaceQuery}} open{{end}}>
+    <summary>Weather</summary>
+    <p class="hint">Forecasts from Open-Meteo, free and without an account.</p>
+    {{if $d.PlaceSearch}}
+    <form method="get" action="{{$b}}/settings/sources" class="row">
+      <label>Find your town <input name="place" required maxlength="100" placeholder="e.g. Denver" value="{{$d.PlaceQuery}}"></label>
+      <button>Search</button>
+    </form>
+    {{if $d.PlaceError}}<p class="msg error">{{$d.PlaceError}}</p>{{end}}
+    {{if $d.Places}}
+    <table class="list places">
+      <tbody>
+      {{range $d.Places}}
+      <tr>
+        <td><strong>{{.Label}}</strong><br><span class="hint">{{printf "%.2f" .Latitude}}, {{printf "%.2f" .Longitude}}</span></td>
+        <td class="actions">
+          <form method="post" action="{{$b}}/settings/sources/add" class="inline">
+            <input type="hidden" name="kind" value="weather">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <input type="hidden" name="latitude" value="{{.Latitude}}">
+            <input type="hidden" name="longitude" value="{{.Longitude}}">
+            <select name="units"><option value="imperial">°F, mph</option><option value="metric">°C, km/h</option></select>
+            <button>Add</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{end}}
+    <details class="manual"><summary class="hint">Or enter coordinates yourself</summary>
+    {{end}}
+    <form method="post" action="{{$b}}/settings/sources/add" class="stack">
+      <input type="hidden" name="kind" value="weather">
+      <label>Place name <input name="name" maxlength="100" placeholder="Home" value="{{index $f "name"}}"></label>
+      <div class="row">
+        <label>Latitude <input name="latitude" inputmode="decimal" required placeholder="39.74" value="{{index $f "latitude"}}"></label>
+        <label>Longitude <input name="longitude" inputmode="decimal" required placeholder="-104.99" value="{{index $f "longitude"}}"></label>
+      </div>
+      <label>Units <select name="units">
+        <option value="imperial"{{if eq (index $f "units") "imperial"}} selected{{end}}>°F, mph</option>
+        <option value="metric"{{if eq (index $f "units") "metric"}} selected{{end}}>°C, km/h</option></select></label>
+      <button>Add weather</button>
+    </form>
+    {{if $d.PlaceSearch}}</details>{{end}}
+  </details>
+
+  <details class="add"{{if eq (index $f "kind") "workout"}} open{{end}}>
+    <summary>Workout Tracker <span class="badge private">private</span></summary>
+    <p class="hint">Recent training and today's plan from your Workout Tracker app. Create a read-only token in that
+      app and paste it here; it is stored encrypted.</p>
+    <form method="post" action="{{$b}}/settings/sources/add" class="stack">
+      <input type="hidden" name="kind" value="workout">
+      <label>Workout Tracker address <input name="url" type="url" required placeholder="https://your-server/workouts" value="{{index $f "url"}}"></label>
+      <label>Read-only token <input name="token" type="password" autocomplete="off"></label>
+      <button>Add Workout Tracker</button>
+    </form>
+  </details>
+
+  <p class="hint">Calendar and Gmail are added from the <a href="{{$b}}/settings/google">Google</a> tab.</p>
+</section>
+{{end}}
+
+{{if eq $d.Tab "preferences"}}
+<section>
+  <form method="post" action="{{$b}}/settings/preferences" class="stack">
+    <h2>About you</h2>
+    <label>What do you want from your morning paper?
+      <span class="hint">Plain words. The AI reads this every night. e.g. "I follow local Denver news, AI research and
+        cycling. Skip celebrity news. Keep it short on weekdays."</span>
+      <textarea name="profile" rows="5" maxlength="4000">{{or (index $f "profile") $d.Prefs.Profile}}</textarea></label>
+
+    <label>What it has learned from your ratings
+      <span class="hint">Rewritten weekly by your AI model from your "More like this" and "Less like this".
+        {{if not $d.Learned.At.IsZero}}Last written {{$d.Learned.At.Format "Jan 2"}}.{{end}}
+        Edit or delete anything that's wrong; start a line with <code>*</code> to keep it exactly as you wrote it.</span>
+      <textarea name="learned_note" rows="5" maxlength="4000" placeholder="Nothing yet: rate a few articles first.">{{or (index $f "learned_note") $d.Prefs.LearnedNote}}</textarea></label>
+    {{if or $d.Likes $d.Dislikes}}
+    <p class="hint">From your ratings so far:
+      {{with $d.Likes}}you tend to like {{range $i, $l := .}}{{if $i}}, {{end}}{{$l.Name}}{{end}}.{{end}}
+      {{with $d.Dislikes}}You tend to skip {{range $i, $l := .}}{{if $i}}, {{end}}{{$l.Name}}{{end}}.{{end}}
+      These nudge which stories reach your paper.</p>
+    {{end}}
+
+    <label class="choice"><input type="checkbox" name="calm"{{if $d.Prefs.Calm}} checked{{end}}>
+      <span><strong>A calm paper.</strong> Leave out outrage, gossip, crime for its own sake and doom-laden pieces unless
+        they affect you, and write in an even tone. The news that matters stays in.</span></label>
+
+    <label>Time zone <span class="hint">Used for "today" and for the overnight schedule, e.g. America/Denver</span>
+      <input name="timezone" required value="{{or (index $f "timezone") $d.Prefs.Timezone}}"></label>
+
+    <fieldset>
+      <legend>If your own AI model isn't available</legend>
+      {{if not $d.AI.CloudConfigured}}<p class="hint">No cloud model is set up on this server{{if .User.IsAdmin}} (see the
+        <a href="{{$b}}/settings/ai">AI</a> tab){{end}}, so this only applies once one is.</p>{{end}}
+      <label class="choice"><input type="radio" name="cloud_mode" value="off"{{if eq $d.Prefs.CloudMode "off"}} checked{{end}}>
+        <span><strong>Don't use the cloud.</strong> You get a plain digest without AI writing, and can regenerate it later.</span></label>
+      <label class="choice"><input type="radio" name="cloud_mode" value="public"{{if eq $d.Prefs.CloudMode "public"}} checked{{end}}>
+        <span><strong>Cloud for public news only.</strong> News and weather may be sent to the cloud model. Your calendar,
+          mail and workouts never are.</span></label>
+      <label class="choice"><input type="radio" name="cloud_mode" value="all"{{if eq $d.Prefs.CloudMode "all"}} checked{{end}}>
+        <span><strong>Cloud for everything.</strong> <span class="bad">Your calendar, mail and workouts will be sent to the
+          cloud provider.</span></span></label>
+    </fieldset>
+    <button>Save preferences</button>
+  </form>
+  <form method="post" action="{{$b}}/settings/learn" class="inline">
+    <button class="link"{{if $d.Learning}} disabled{{end}}>{{if $d.Learning}}Learning from your ratings…{{else}}Update what it has learned now{{end}}</button>
+  </form>
+
+  {{if $d.CanNotify}}
+  <h2>Tell me when it's ready</h2>
+  <p class="hint">Get "Your paper has been delivered!" on your phone; tap it to open the paper. Install the free
+    <strong>ntfy</strong> app, subscribe to a topic with a long, hard-to-guess name (anyone who knows the name can
+    read the notifications, though they never contain anything from your paper), and paste its address here.</p>
+  <form method="post" action="{{$b}}/settings/notify" class="stack">
+    <label>Notification address <input name="notify_url" type="url" maxlength="500" placeholder="https://ntfy.sh/morning-paper-k3j9x2q8" value="{{or (index $f "notify_url") (and $d.Notify $d.Notify.URL)}}"></label>
+    <label>Deliver at <span class="hint">optional; the notification waits until this time if the paper is ready earlier</span>
+      <input name="deliver_at" type="time" value="{{or (index $f "deliver_at") (and $d.Notify $d.Notify.DeliverAt)}}"></label>
+    {{with $d.Notify}}<p class="hint">Tapping it opens {{.PaperURL}} (the address you're using now).</p>{{end}}
+    <button>Save</button>
+  </form>
+  {{if $d.Notify}}<form method="post" action="{{$b}}/settings/notify/test" class="inline"><button class="secondary">Send a test notification</button></form>{{end}}
+  {{end}}
+
+  <h2>Topics</h2>
+  <p class="hint">How much of each subject you want. Feedback on articles adjusts these over time.</p>
+  {{if $d.Topics}}
+  <table class="list">
+    <tbody>
+    {{range $d.Topics}}{{$t := .}}
+    <tr>
+      <td><strong>{{.Name}}</strong></td>
+      <td>
+        <form method="post" action="{{$b}}/settings/topics/{{.ID}}/weight" class="inline">
+          <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq (weightLabel $t.Weight) .Label}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+          <button class="link">Set</button></form>
+      </td>
+      <td class="actions"><form method="post" action="{{$b}}/settings/topics/{{.ID}}/delete" class="inline"><button class="link danger">Remove</button></form></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+  <form method="post" action="{{$b}}/settings/topics/add" class="row">
+    <label>New topic <input name="name" required maxlength="60" placeholder="e.g. Space exploration"></label>
+    <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq .Label "Normal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <button>Add topic</button>
+  </form>
+</section>
+{{end}}
+
+{{if eq $d.Tab "google"}}
+<section>
+  <p class="lede">Connecting Google is <strong>optional</strong>. With it, your paper starts with <strong>your day</strong>
+    (today's and tomorrow's events) and a short summary of <strong>mail that matters</strong>: school notices,
+    appointments, bills, replies you owe. Without it, those sections simply don't appear.</p>
+  <p>Access is <strong>read-only</strong>: the paper can never send, delete or change anything. Calendar and mail are
+    <span class="badge private">private</span>: only your own AI model reads them, unless you chose
+    "Cloud for everything" in Preferences.</p>
+
+  {{with $d.Google}}
+  <h2>Connected</h2>
+  <p>{{if .Email}}Connected as <strong>{{.Email}}</strong>.{{else}}Connected.{{end}}
+    Reading: {{if .Has "https://www.googleapis.com/auth/calendar.readonly"}}Calendar{{end}}{{if and (.Has "https://www.googleapis.com/auth/calendar.readonly") (.Has "https://www.googleapis.com/auth/gmail.readonly")}} and {{end}}{{if .Has "https://www.googleapis.com/auth/gmail.readonly"}}Gmail{{end}}.</p>
+  {{if eq .Status "broken"}}<p class="msg error">{{.Error}}</p>{{end}}
+  {{range $d.GoogleSources}}<p class="hint">{{.Name}}: {{if .LastRunAt}}{{if eq .LastStatus "ok"}}read {{.ItemCount}} item{{if ne .ItemCount 1}}s{{end}}{{else}}<span class="bad">{{.LastError}}</span>{{end}}{{else}}not read yet; it's read overnight and when you make today's paper{{end}}{{if not .Enabled}} (switched off in Sources){{end}}.</p>{{end}}
+  <div class="row">
+    {{if $d.GoogleApp.Configured}}<form method="post" action="{{$b}}/google/connect" class="inline">
+      <input type="hidden" name="calendar" value="{{if .Has "https://www.googleapis.com/auth/calendar.readonly"}}on{{end}}">
+      <input type="hidden" name="gmail" value="{{if .Has "https://www.googleapis.com/auth/gmail.readonly"}}on{{end}}">
+      <button class="secondary">Reconnect</button></form>{{end}}
+    <form method="post" action="{{$b}}/google/disconnect" class="inline"><button class="danger">Disconnect and delete calendar and mail</button></form>
+  </div>
+  {{if .Has "https://www.googleapis.com/auth/gmail.readonly"}}
+  <h2 id="mail">Your mail in the paper</h2>
+  <form method="post" action="{{$b}}/settings/google/mail" class="stack">
+    <label>Which mail matters to you?
+      <span class="hint">In your own words. Your AI model follows it when it picks the mail for your paper. Only
+        the mail section sees it.</span>
+      <textarea name="mail_note" rows="4" maxlength="2000" placeholder="For example: Mail from family, school and work, bills and appointments. Skip newsletters, shipping updates and anything from stores.">{{or (index $f "mail_note") $d.MailNote}}</textarea></label>
+    <button>Save</button>
+  </form>
+  <p class="hint">In the paper, each email also has <em>More mail like this</em>, <em>Less mail like this</em> and
+    <em>Hide mail from …</em>. Your ratings teach the mail section only, never the news.</p>
+  {{with $d.HiddenSenders}}
+  <h3>Hidden senders</h3>
+  <ul class="plain-list">
+    {{range .}}<li>{{if .Name}}{{.Name}} <span class="hint">({{.Address}})</span>{{else}}{{.Address}}{{end}}
+      <form method="post" action="{{$b}}/settings/google/show" class="inline"><input type="hidden" name="address" value="{{.Address}}">
+        <button class="link">Show again</button></form></li>{{end}}
+  </ul>
+  {{end}}
+  {{end}}
+  {{else}}
+  {{if $d.GoogleApp.Configured}}
+  <h2>Connect your Google account</h2>
+  <form method="post" action="{{$b}}/google/connect" class="stack">
+    <label class="choice"><input type="checkbox" name="calendar" checked> <span><strong>Calendar</strong>: today's and tomorrow's events from the calendars you show in Google Calendar.</span></label>
+    <label class="choice"><input type="checkbox" name="gmail" checked> <span><strong>Gmail</strong>: the last day's mail, without promotions, social updates or spam.</span></label>
+    {{if $d.RedirectProblem}}<p class="msg error">{{$d.RedirectProblem}} Open this page through your Tailscale or public address to connect.</p>{{end}}
+    <button>Connect Google</button>
+    <p class="hint">Google will show "Google hasn't verified this app". That's expected: it's this server's own private
+      sign-in. Choose <em>Advanced</em>, then <em>Go to … (unsafe)</em>, and allow both read-only permissions.
+      If Google says <em>"Access blocked: … has not completed the Google verification process"</em> instead, the app
+      in Google's console is still in "Testing": {{if .User.IsAdmin}}press <strong>Publish app</strong> in
+      <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Audience</a>
+      (step 5 below){{else}}ask your administrator to publish it{{end}}.</p>
+  </form>
+  {{else if not .User.IsAdmin}}
+  <p class="msg notice">Google isn't set up on this server yet. Ask your administrator to set it up in Settings › Google.</p>
+  {{end}}
+  {{end}}
+
+  {{if .User.IsAdmin}}
+  <h2>{{if $d.GoogleApp.Configured}}This server's Google sign-in{{else}}Set up Google for this server{{end}} <span class="hint">administrator</span></h2>
+  {{if not $d.GoogleApp.Configured}}
+  <p>Google needs a sign-in that belongs to this server. It's free, takes about ten minutes, and is done once for
+    everyone who reads a paper here.</p>
+  {{end}}
+  <details{{if not $d.GoogleApp.Configured}} open{{end}}>
+    <summary>Step-by-step guide</summary>
+    <ol class="steps">
+      <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud
+        console › New project</a> (sign in with any Google account). Name it e.g. <em>Morning paper</em> and create it.</li>
+      <li>Switch on the two APIs for that project: <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
+        target="_blank" rel="noopener noreferrer">Google Calendar API</a> and
+        <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">Gmail API</a>
+        (press <em>Enable</em> on each).</li>
+      <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth
+        Platform</a> and press <em>Get started</em>. App name: <em>Morning paper</em>; support email: yours; Audience:
+        <strong>External</strong>; contact email: yours. Finish.</li>
+      <li>In <em>Clients</em>, press <em>Create client</em>. Application type: <strong>Web application</strong>. Under
+        <em>Authorized redirect URIs</em> add exactly:<br><code class="copy">{{$d.GoogleRedirect}}</code>
+        {{if $d.RedirectProblem}}<br><span class="bad">{{$d.RedirectProblem}}</span> Open this page through your
+        Tailscale address (it ends in <code>.ts.net</code>) or a public address, and this line will show the address
+        to use.{{end}}
+        Create it, then copy the <strong>Client ID</strong> and <strong>Client secret</strong> into the form below.</li>
+      <li><strong>Don't skip this one.</strong> Open <a href="https://console.cloud.google.com/auth/audience" target="_blank"
+        rel="noopener noreferrer"><em>Audience</em></a>, press <strong>Publish app</strong> and confirm. Without it,
+        connecting fails with <em>"Access blocked: … has not completed the Google verification process"</em>, and
+        Google would end access every 7 days. <span class="hint">Publishing doesn't make anything public: only people
+        who sign in can use it, and Google shows them an "unverified app" warning, which is fine for your own server
+        (up to 100 people).</span></li>
+      <li>Then each reader connects their own account above, with the <em>Connect Google</em> button.</li>
+    </ol>
+  </details>
+  <form method="post" action="{{$b}}/settings/google/app" class="stack">
+    <label>Client ID <input name="client_id" placeholder="1234-abc.apps.googleusercontent.com" value="{{or (index $f "client_id") $d.GoogleApp.ClientID}}"></label>
+    <label>Client secret {{with $d.GoogleApp.SecretLast4}}<span class="hint">saved, ending in {{.}}; leave empty to keep it</span>{{end}}
+      <input name="client_secret" type="password" autocomplete="off"></label>
+    <div class="row"><button>Save</button>
+      {{if $d.GoogleApp.Configured}}<button class="danger" name="clear" value="1">Remove</button>{{end}}</div>
+  </form>
+  {{end}}
+</section>
+{{end}}
+
+{{if eq $d.Tab "ai"}}
+<section>
+  <form method="post" action="{{$b}}/settings/ai" class="stack">
+    <h2>Your own model</h2>
+    <p class="hint">The computer on your network that runs <a href="https://ollama.com" rel="noopener noreferrer">Ollama</a>.
+      Its address is usually <code>http://&lt;computer's address&gt;:11434</code>. Your calendar, mail and other private
+      sources are only ever read by this model.</p>
+    <label>Ollama address <input name="local_url" type="url" placeholder="http://192.168.1.50:11434" value="{{or (index $f "local_url") $d.AI.LocalURL}}"></label>
+    <label>Writing model {{if $d.LocalModels}}<span class="hint">installed on that computer: {{range $i, $m := $d.LocalModels}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</span>{{end}}
+      <input name="local_model" list="local-models" placeholder="e.g. qwen3.5:4b" value="{{or (index $f "local_model") $d.AI.LocalModel}}">
+      <datalist id="local-models">{{range $d.LocalModels}}<option value="{{.}}">{{end}}</datalist></label>
+    {{if $d.LocalStatus}}<p class="msg {{if $d.LocalOK}}notice{{else}}error{{end}}">{{$d.LocalStatus}}</p>{{end}}
+    <label>Embedding model <span class="hint">optional for now; used later to learn what you like</span>
+      <input name="embed_model" placeholder="e.g. nomic-embed-text" value="{{or (index $f "embed_model") $d.AI.EmbedModel}}"></label>
+
+    <h2>Cloud model <span class="hint">optional</span></h2>
+    <p class="hint">Used only when someone's own preferences allow it: as a fallback when your own model isn't
+      available, or when they choose "Write it with the cloud model".</p>
+    <label>Provider <select name="cloud_provider">
+      <option value="">None</option>
+      <option value="anthropic"{{if eq $d.AI.CloudProvider "anthropic"}} selected{{end}}>Anthropic (Claude)</option></select></label>
+    <label>Model <input name="cloud_model" placeholder="claude-opus-5-5" value="{{or (index $f "cloud_model") $d.AI.CloudModel}}"></label>
+    <label>API key {{if $d.AI.CloudKeyLast4}}<span class="hint">saved, ends in …{{$d.AI.CloudKeyLast4}}; leave blank to keep it</span>{{end}}
+      <input name="cloud_key" type="password" autocomplete="off"></label>
+    {{if $d.AI.CloudKeyLast4}}<label class="choice"><input type="checkbox" name="clear_cloud_key" value="1"> <span>Remove the saved key</span></label>{{end}}
+    <button>Save AI settings</button>
+  </form>
+
+  <form method="post" action="{{$b}}/settings/schedule" class="stack">
+    <h2>Overnight schedule</h2>
+    <p class="hint">Every day at this time the server gathers everyone's sources and writes their papers. If your AI
+      computer is asleep, it waits for it to wake (send it a wake-up a few minutes before), then falls back to a plain
+      paper that can be rewritten later.</p>
+    <p class="hint">Choose a time after midnight and before you wake up, such as 2:00 or 5:00: a paper is dated the
+      day it's made, so one made in the evening is that day's paper, not the next morning's.</p>
+    <label class="choice"><input type="checkbox" name="enabled" value="1"{{if $d.Schedule.Enabled}} checked{{end}}> <span>Make the papers automatically</span></label>
+    <div class="row">
+      <label>At <input name="time" type="time" required value="{{or (index $f "time") $d.Schedule.Time}}"></label>
+      <label>Time zone <input name="timezone" required placeholder="America/Denver" value="{{or (index $f "timezone") $d.Schedule.Timezone}}"></label>
+      <label>Wait for the AI up to <span class="hint">minutes</span><input name="wait_minutes" type="number" min="0" max="180" value="{{$d.Schedule.WaitMinutes}}"></label>
+    </div>
+    <button>Save schedule</button>
+  </form>
+</section>
+{{end}}
+
+{{if eq $d.Tab "users"}}
+<section>
+  <table class="list">
+    <tbody>{{range $d.Users}}<tr><td><strong>{{.DisplayName}}</strong></td><td>{{.Username}}</td><td>{{if .IsAdmin}}admin{{end}}</td></tr>{{end}}</tbody>
+  </table>
+  <h2>Add someone</h2>
+  <p class="hint">Each person gets their own paper, sources and preferences.</p>
+  <form method="post" action="{{$b}}/settings/users/add" class="stack">
+    <label>Username <input name="username" required maxlength="64" value="{{index $f "username"}}"></label>
+    <label>Name <input name="display_name" maxlength="100" value="{{index $f "display_name"}}"></label>
+    <label>Password <span class="hint">at least 10 characters; they can change it</span>
+      <input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
+    <label class="choice"><input type="checkbox" name="admin" value="1"> <span>Administrator (can change AI settings and add people)</span></label>
+    <button>Add person</button>
+  </form>
+</section>
+{{end}}
+
+{{if eq $d.Tab "account"}}
+<section>
+  <p>Signed in as <strong>{{.User.DisplayName}}</strong> ({{.User.Username}}).</p>
+  <h2>Change password</h2>
+  <form method="post" action="{{$b}}/settings/account/password" class="stack">
+    <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
+    <label>New password <input type="password" name="new_password" required minlength="10" autocomplete="new-password"></label>
+    <label>New password again <input type="password" name="new_password2" required minlength="10" autocomplete="new-password"></label>
+    <button>Change password</button>
+  </form>
+</section>
+{{end}}
+{{end}}

@@ -1,0 +1,11 @@
+{{define "content"}}
+<section class="card narrow">
+  <h1>Sign in</h1>
+  <form method="post" action="{{.Base}}/login" class="stack">
+    <label>Username <input name="username" required autocomplete="username" autofocus></label>
+    <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+    <button>Sign in</button>
+  </form>
+  {{if .Demo}}<p class="hint">Demo account: <code>demo</code> / <code>demo-password</code></p>{{end}}
+</section>
+{{end}}

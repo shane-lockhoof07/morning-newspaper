@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: paper
+  namespace: paper
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: paper.example.com
+      http:
+        paths:
+          - path: /paper
+            pathType: Prefix
+            backend:
+              service: { name: paper, port: { name: http } }

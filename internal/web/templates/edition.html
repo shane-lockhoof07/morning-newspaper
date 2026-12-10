@@ -1,0 +1,159 @@
+{{define "content"}}
+{{$b := .Base}}{{$v := .Data}}{{$e := $v.Edition}}
+{{if not $v.IsToday}}
+{{if $v.TodayExists}}
+<p class="msg notice">You're reading the paper from {{$v.DateLabel}}. <a href="{{$b}}/">Today's paper</a></p>
+{{else}}
+<div class="msg notice">This is the paper from {{$v.DateLabel}}; there isn't one for today yet.
+  {{if $v.IsHome}}<form method="post" action="{{$b}}/editions/build" class="inline"><button class="link">Make today's paper now</button></form>{{else}}<a href="{{$b}}/">Back to the latest paper</a>{{end}}</div>
+{{end}}
+{{end}}
+{{if $v.Pending}}
+<aside class="plain-note working" role="status">
+  <strong>Your paper is being made.</strong> Today's news is being gathered and read, and your AI model chooses and
+  summarises the stories. You can read what's below meanwhile; this page updates by itself.
+</aside>
+{{else if $v.Failed}}
+<aside class="plain-note failed" role="alert">
+  <strong>Part of today's paper couldn't be written by AI.</strong>
+  {{$v.FailReason}} The stories below are shown as their sources published them.
+  <div class="regen">
+    {{if $v.AIConfigured}}<form method="post" action="{{$b}}/editions/{{$e.Date}}/regenerate" class="inline">
+      <input type="hidden" name="provider" value="local"><button>Try again with your model</button></form>{{end}}
+    {{if $v.CloudOffered}}<form method="post" action="{{$b}}/editions/{{$e.Date}}/regenerate" class="inline">
+      <input type="hidden" name="provider" value="cloud"><button class="secondary">Write it with the cloud model</button></form>{{end}}
+  </div>
+</aside>
+{{else if $v.PlainOnly}}
+<aside class="plain-note">
+  <strong>Plain edition.</strong> Headlines and summaries as your sources published them.
+  {{if $v.AIConfigured}}Your AI model didn't write this one.
+  <div class="regen"><form method="post" action="{{$b}}/editions/{{$e.Date}}/regenerate" class="inline">
+      <input type="hidden" name="provider" value="local"><button>Write it with your model</button></form>
+    {{if $v.CloudOffered}}<form method="post" action="{{$b}}/editions/{{$e.Date}}/regenerate" class="inline">
+      <input type="hidden" name="provider" value="cloud"><button class="secondary">Write it with the cloud model</button></form>{{end}}</div>
+  {{else}}AI writing starts once a model is set up{{if .User.IsAdmin}} in <a href="{{$b}}/settings/ai">Settings&nbsp;›&nbsp;AI</a>{{end}}.{{end}}
+</aside>
+{{end}}
+
+{{with $v.Briefing}}
+<section class="briefing" aria-label="Front page">
+  <h1 class="briefing-head">{{index .Content "headline"}}</h1>
+  <p class="briefing-body">{{index .Content "body"}}</p>
+</section>
+{{end}}
+
+{{if not $e.Sections}}
+<section class="empty">
+  <p>Nothing to print: your sources had no new stories in the last day.</p>
+  <p><a href="{{$b}}/settings/sources">Check your sources</a></p>
+</section>
+{{end}}
+{{if $v.NoNews}}
+<p class="msg notice">There's no news in your paper yet: add the subjects you care about, or sites you read, in
+  <a href="{{$b}}/settings/sources">Settings › Sources</a>. They appear in your next paper.</p>
+{{end}}
+
+{{range $e.Sections}}
+{{if eq .Kind "weather"}}
+<section class="weather" aria-label="Weather">
+  {{range index .Content "places"}}{{$t := index . "today"}}{{$u := index . "units"}}{{$deg := "°"}}{{with $u}}{{$deg = index . "temperature"}}{{end}}
+  <div class="place">
+    <div class="place-name">{{index . "place"}}</div>
+    {{with $t}}
+    <div class="sky">{{index . "condition"}}</div>
+    <div class="temps"><span class="hi">{{num (index . "high")}}{{$deg}}</span> <span class="lo">{{num (index . "low")}}{{$deg}}</span></div>
+    <div class="details">
+      {{with index . "rain_chance"}}{{num .}}% chance of rain{{end}}
+      {{with index . "sunrise"}} · sun {{.}}{{end}}{{with index $t "sunset"}}–{{.}}{{end}}
+    </div>
+    {{end}}
+    {{with index . "tomorrow"}}<div class="tomorrow">Tomorrow: {{index . "condition"}}, {{num (index . "high")}}{{$deg}} / {{num (index . "low")}}{{$deg}}</div>{{end}}
+  </div>
+  {{end}}
+</section>
+{{else if eq .Kind "calendar"}}
+<section class="day" aria-label="Your day">
+  <h2 class="section-head">Your day</h2>
+  {{range index .Content "days"}}
+  <div class="day-block">
+    <h3 class="day-label">{{dayLabel (index . "date") $v.Today}}</h3>
+    {{with index . "events"}}
+    <ul class="events">
+      {{range .}}<li><span class="ev-time">{{index . "time"}}</span>
+        <span class="ev-title">{{with index . "url"}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">{{end}}{{index . "title"}}{{with index . "url"}}</a>{{end}}</span>
+        {{with index . "location"}}<span class="ev-where">{{.}}</span>{{end}}</li>{{end}}
+    </ul>
+    {{else}}<p class="hint">Nothing on the calendar.</p>{{end}}
+  </div>
+  {{end}}
+</section>
+{{else if eq .Kind "mail"}}
+<section class="inbox" id="inbox" aria-label="Your inbox">
+  <h2 class="section-head">Your inbox</h2>
+  {{if $v.SenderHidden}}<p class="msg notice" role="status">Hidden. Their mail won't appear in your paper again.
+    You can undo this in <a href="{{$b}}/settings/google">Settings › Google</a>.</p>{{end}}
+  {{if eq .Status "ok"}}{{with index .Content "intro"}}<p class="section-intro">{{.}}</p>{{end}}{{end}}
+  {{if eq .Status "failed"}}<p class="section-note">Not summarised by AI: newest mail shown.</p>{{end}}
+  {{if not .Articles}}{{if ne .Status "ok"}}<p class="hint">No new mail in the last day.</p>{{end}}{{end}}
+  <ul class="mails">
+    {{range .Articles}}<li id="a{{.ID}}">
+      <span class="mail-from">{{.SourceName}}{{with when .PublishedAt $v.Loc $e.Date}} · {{.}}{{end}}</span>
+      <span class="mail-subject">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Headline}}</a>{{else}}{{.Headline}}{{end}}</span>
+      {{with .Summary}}<span class="mail-summary">{{.}}</span>{{end}}
+      <div class="rate">
+        <form method="post" action="{{$b}}/articles/{{.ID}}/rate" class="inline">
+          <input type="hidden" name="kind" value="{{if eq .Feedback "up"}}clear{{else}}up{{end}}">
+          <button class="rate-btn{{if eq .Feedback "up"}} on{{end}}" aria-pressed="{{if eq .Feedback "up"}}true{{else}}false{{end}}">▲ More mail like this</button>
+        </form>
+        <form method="post" action="{{$b}}/articles/{{.ID}}/rate" class="inline">
+          <input type="hidden" name="kind" value="{{if eq .Feedback "down"}}clear{{else}}down{{end}}">
+          <button class="rate-btn{{if eq .Feedback "down"}} on{{end}}" aria-pressed="{{if eq .Feedback "down"}}true{{else}}false{{end}}">▼ Less mail like this</button>
+        </form>
+        <form method="post" action="{{$b}}/articles/{{.ID}}/hide-sender" class="inline">
+          <button class="rate-btn">Hide mail from {{.SourceName}}</button>
+        </form>
+      </div>
+    </li>{{end}}
+  </ul>
+  <p class="hint">Tell the paper which mail matters to you in <a href="{{$b}}/settings/google#mail">Settings › Google</a>.</p>
+</section>
+{{else if eq .Kind "briefing"}}
+{{else}}
+<section class="news" id="s{{.ID}}">
+  <h2 class="section-head">{{sectionTitle .Kind}}</h2>
+  {{if eq .Status "ok"}}{{with index .Content "intro"}}<p class="section-intro">{{.}}</p>{{end}}{{end}}
+  {{if eq .Status "failed"}}<p class="section-note">Not rewritten by AI: shown as published.</p>{{end}}
+  {{range $i, $a := .Articles}}
+  <article id="a{{.ID}}"{{if eq $i 0}} class="lead"{{end}}>
+    {{if and (eq $i 0) .Image}}<a class="lead-img" href="{{if .URL}}{{.URL}}{{else}}#a{{.ID}}{{end}}" target="_blank" rel="noopener noreferrer" tabindex="-1"><img src="{{$b}}/img/{{.ID}}" alt="" loading="lazy" decoding="async"></a>{{end}}
+    <h3>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Headline}}</a>{{else}}{{.Headline}}{{end}}</h3>
+    <p class="byline">{{.SourceName}}{{with when .PublishedAt $v.Loc $e.Date}} · {{.}}{{end}}</p>
+    {{if .Summary}}{{if .URL}}<a class="summary-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer" tabindex="-1"><p class="summary">{{.Summary}}</p></a>{{else}}<p class="summary">{{.Summary}}</p>{{end}}{{end}}
+    {{if .URL}}<p class="read-more"><a href="{{.URL}}" target="_blank" rel="noopener noreferrer">Read the full story at {{.SourceName}} ›</a></p>{{end}}
+    <div class="rate">
+      <form method="post" action="{{$b}}/articles/{{.ID}}/rate" class="inline">
+        <input type="hidden" name="kind" value="{{if eq .Feedback "up"}}clear{{else}}up{{end}}">
+        <button class="rate-btn{{if eq .Feedback "up"}} on{{end}}" aria-pressed="{{if eq .Feedback "up"}}true{{else}}false{{end}}">▲ More like this</button>
+      </form>
+      <form method="post" action="{{$b}}/articles/{{.ID}}/rate" class="inline">
+        <input type="hidden" name="kind" value="{{if eq .Feedback "down"}}clear{{else}}down{{end}}">
+        <button class="rate-btn{{if eq .Feedback "down"}} on{{end}}" aria-pressed="{{if eq .Feedback "down"}}true{{else}}false{{end}}">▼ Less like this</button>
+      </form>
+    </div>
+  </article>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+
+<footer class="edition-foot">
+  {{if $v.Writers}}<p class="writers">Chosen and summarised by {{range $i, $w := $v.Writers}}{{if $i}} and {{end}}{{$w}}{{end}}. Summaries can contain mistakes: the full story is one tap away.</p>{{end}}
+  {{if $v.IsToday}}
+  <form method="post" action="{{$b}}/editions/build" class="inline"><button class="link">Remake today's paper</button></form> ·
+  {{end}}
+  <a href="{{$b}}/editions/">Back issues</a> ·
+  <a href="{{$b}}/editions/{{$e.Date}}/eink">E-reader version</a> ·
+  <a href="{{$b}}/editions/{{$e.Date}}/epub">Download as an e-book</a>
+</footer>
+{{end}}

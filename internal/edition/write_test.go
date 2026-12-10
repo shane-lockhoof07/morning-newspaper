@@ -1,0 +1,371 @@
+package edition
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"ai-newspaper/internal/ai"
+	"ai-newspaper/internal/crypto"
+	"ai-newspaper/internal/db"
+	"ai-newspaper/internal/modelhub"
+	"ai-newspaper/internal/store"
+)
+
+// fakeModel answers news prompts by picking candidates 2 and 1, and
+// briefing prompts with a fixed briefing.
+type fakeModel struct {
+	provider string
+	err      error
+	reply    string // instead of the usual answers
+	mu       sync.Mutex
+	prompts  []string
+}
+
+func (f *fakeModel) Provider() string                                 { return f.provider }
+func (f *fakeModel) WaitUntilUp(context.Context, time.Duration) error { return nil }
+func (f *fakeModel) Name() string                                     { return "fake-" + f.provider }
+func (f *fakeModel) Generate(_ context.Context, r ai.Request) (string, error) {
+	f.mu.Lock()
+	f.prompts = append(f.prompts, r.Prompt)
+	f.mu.Unlock()
+	if f.err != nil {
+		return "", f.err
+	}
+	if f.reply != "" {
+		return f.reply, nil
+	}
+	if strings.Contains(r.Prompt, `Write "note"`) {
+		return `{"note": "- Likes archaeology and digs\n- Skips celebrity news"}`, nil
+	}
+	if strings.Contains(r.Prompt, "front-page briefing") {
+		return `{"headline": "Cold and clear", "body": "Wrap up warm."}`, nil
+	}
+	return "Here you go:\n```json\n" + `{"intro": "Chips, chips, chips.", "stories": [{"id": 2, "summary": "Second, rewritten."}, {"id": 2, "summary": "dup"}, {"id": 99, "summary": "bad"}, {"id": 1, "summary": "First, rewritten."}]}` + "\n```", nil
+}
+
+func writeEnv(t *testing.T, cloudMode string) (*store.Store, string, string) {
+	t.Helper()
+	conn, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	db.Migrate(context.Background(), conn)
+	keys, _ := crypto.Parse("1:" + crypto.NewKey())
+	st := &store.Store{DB: conn, Keys: keys, Now: func() time.Time { return now }}
+	ctx := context.Background()
+	u, _ := st.CreateUser(ctx, "alice", "Alice", "correct horse battery", false)
+	st.SavePrefs(ctx, u, store.Prefs{CloudMode: cloudMode, Timezone: "UTC", Profile: "I like chips."})
+	src, _ := st.AddSource(ctx, u, store.SourceInput{Kind: "search", Name: "Tech",
+		Config: map[string]string{"description": "Semiconductors, not phones"}})
+	var items []store.Item
+	for i := range 3 {
+		items = append(items, store.Item{ExternalID: fmt.Sprint(i), Title: fmt.Sprintf("Chip story %d", i),
+			URL: fmt.Sprintf("https://e.example/%d", i), Data: map[string]any{"publisher": "Pub " + fmt.Sprint(i)},
+			PublishedAt: now.Add(-time.Duration(i+1) * time.Hour)})
+	}
+	st.SaveItems(ctx, src, items)
+	b := &Builder{Store: st, Now: func() time.Time { return now }}
+	date, err := b.BuildToday(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, u, date
+}
+
+func TestWriteRewritesSectionsAndTheFrontPage(t *testing.T) {
+	st, u, date := writeEnv(t, "off")
+	ctx := context.Background()
+	local := &fakeModel{provider: "local"}
+	b := &Builder{Store: st, Now: func() time.Time { return now },
+		Models: func(context.Context) (Models, error) { return Models{Local: local}, nil }}
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto}); err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := st.EditionByDate(ctx, u, date)
+	if ed.Status != "ok" {
+		t.Fatalf("edition status %s", ed.Status)
+	}
+	brief, news := ed.Sections[0], ed.Sections[1]
+	if brief.Status != "ok" || brief.Content["headline"] != "Cold and clear" || brief.Model != "fake-local" {
+		t.Errorf("briefing %+v", brief)
+	}
+	if news.Status != "ok" || news.Content["intro"] != "Chips, chips, chips." || len(news.Articles) != 2 {
+		t.Fatalf("news %+v", news)
+	}
+	if a := news.Articles[0]; a.Headline != "Chip story 1" || a.Summary != "Second, rewritten." || a.SourceName != "Pub 1" {
+		t.Errorf("first pick %+v", a)
+	}
+	p := local.prompts[0]
+	for _, want := range []string{"Alice", "I like chips.", "Semiconductors, not phones", "[3] Chip story 2", "From: Pub 0"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("news prompt lacks %q", want)
+		}
+	}
+	if !strings.Contains(local.prompts[1], "Chip story 1") {
+		t.Error("briefing prompt lacks the chosen stories")
+	}
+}
+
+func TestWriteFailureKeepsThePlainPaperAndExplains(t *testing.T) {
+	st, u, date := writeEnv(t, "off")
+	ctx := context.Background()
+	b := &Builder{Store: st, Now: func() time.Time { return now },
+		Models: func(context.Context) (Models, error) {
+			return Models{Local: ai.NewOllama("http://127.0.0.1:1", "m")}, nil // nothing listens there
+		}}
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto}); err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := st.EditionByDate(ctx, u, date)
+	if ed.Status != "partial" {
+		t.Fatalf("status %s", ed.Status)
+	}
+	news := ed.Sections[1]
+	if news.Status != "failed" || !strings.Contains(news.Error, "didn't answer") || len(news.Articles) != 3 ||
+		news.Articles[0].Headline != "Chip story 0" {
+		t.Fatalf("failed section %+v", news)
+	}
+}
+
+func TestCloudFallbackRespectsPrivacyMode(t *testing.T) {
+	for _, tc := range []struct {
+		mode     string
+		provider string
+		want     string // status of the news section
+	}{
+		{"off", Auto, "failed"},
+		{"public", Auto, "ok"},
+		{"off", Cloud, "failed"},
+		{"public", Cloud, "ok"},
+	} {
+		st, u, date := writeEnv(t, tc.mode)
+		ctx := context.Background()
+		cloud := &fakeModel{provider: "cloud"}
+		b := &Builder{Store: st, Now: func() time.Time { return now },
+			Models: func(context.Context) (Models, error) {
+				return Models{Local: ai.NewOllama("http://127.0.0.1:1", "m"), Cloud: cloud}, nil
+			}}
+		if err := b.Write(ctx, u, date, WriteOptions{Provider: tc.provider}); err != nil {
+			t.Fatal(err)
+		}
+		ed, _ := st.EditionByDate(ctx, u, date)
+		if got := ed.Sections[1].Status; got != tc.want {
+			t.Errorf("mode %s provider %s: %s (%s)", tc.mode, tc.provider, got, ed.Sections[1].Error)
+		}
+		if tc.want == "ok" && ed.Sections[1].Provider != "cloud" {
+			t.Errorf("provider %s", ed.Sections[1].Provider)
+		}
+		if tc.want == "failed" && len(cloud.prompts) != 0 {
+			t.Errorf("mode %s: the cloud was called", tc.mode)
+		}
+	}
+}
+
+func TestCloudNeverSeesPrivateSectionsInPublicMode(t *testing.T) {
+	if cloudAllowed("public", true) || !cloudAllowed("public", false) || cloudAllowed("off", false) || !cloudAllowed("all", true) {
+		t.Fatal("cloudAllowed")
+	}
+}
+
+func TestBadModelAnswerFailsTheSection(t *testing.T) {
+	st, u, date := writeEnv(t, "all")
+	ctx := context.Background()
+	b := &Builder{Store: st, Now: func() time.Time { return now },
+		Models: func(context.Context) (Models, error) {
+			return Models{Cloud: &fakeModel{provider: "cloud", err: errors.New("overloaded")}}, nil
+		}}
+	b.Write(ctx, u, date, WriteOptions{Provider: Auto})
+	ed, _ := st.EditionByDate(ctx, u, date)
+	if s := ed.Sections[1]; s.Status != "failed" || !strings.Contains(s.Error, "cloud model failed: overloaded") {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// Mail never goes to the cloud under "public only": the inbox stays plain
+// (failed), news is written in the cloud, and the front page is written in
+// the cloud from the public part alone.
+func TestPrivateMailStaysHome(t *testing.T) {
+	st, u, _ := writeEnv(t, "public")
+	ctx := context.Background()
+	st.EnsureGoogleSources(ctx, u, false, true)
+	srcs, _ := st.Sources(ctx, u)
+	var gmail int64
+	for _, s := range srcs {
+		if s.Kind == "gmail" {
+			gmail = s.ID
+		}
+	}
+	st.SaveItems(ctx, gmail, []store.Item{{ExternalID: "m1", Title: "Secret plans", Body: "The surprise party is on Friday.",
+		Data: map[string]any{"from": "Bob", "address": "bob@example.com"}, PublishedAt: now.Add(-time.Hour)}})
+	b := &Builder{Store: st, Now: func() time.Time { return now }}
+	date, err := b.BuildToday(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud := &fakeModel{provider: "cloud"}
+	b.Models = func(context.Context) (Models, error) {
+		return Models{Local: &fakeModel{provider: "local", err: ai.ErrUnavailable}, Cloud: cloud}, nil
+	}
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto}); err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := st.EditionByDate(ctx, u, date)
+	got := map[string]store.Section{}
+	for _, s := range ed.Sections {
+		got[s.Kind] = s
+	}
+	if m := got["mail"]; m.Status != "failed" || len(m.Articles) != 1 || m.Articles[0].Headline != "Secret plans" {
+		t.Errorf("mail %+v", m)
+	}
+	if n := got["news:Tech"]; n.Status != "ok" || n.Provider != "cloud" {
+		t.Errorf("news %+v", n)
+	}
+	if br := got["briefing"]; br.Status != "ok" || br.Provider != "cloud" {
+		t.Errorf("briefing %+v", br)
+	}
+	for _, p := range cloud.prompts {
+		if strings.Contains(p, "Secret plans") || strings.Contains(p, "surprise party") || strings.Contains(p, "Bob") {
+			t.Fatalf("private mail reached the cloud:\n%s", p)
+		}
+	}
+}
+
+func TestCalmPaperRule(t *testing.T) {
+	st, u, date := writeEnv(t, "off")
+	ctx := context.Background()
+	p, _ := st.Prefs(ctx, u)
+	for _, calm := range []bool{true, false} {
+		p.Calm = calm
+		st.SavePrefs(ctx, u, *p)
+		local := &fakeModel{provider: "local"}
+		b := &Builder{Store: st, Now: func() time.Time { return now },
+			Models: func(context.Context) (Models, error) { return Models{Local: local}, nil }}
+		b.Write(ctx, u, date, WriteOptions{Provider: Auto})
+		if has := strings.Contains(local.prompts[0], "calm paper"); has != calm {
+			t.Errorf("calm=%v but rule present=%v", calm, has)
+		}
+	}
+}
+
+func TestModelCallsAreReportedToModelHub(t *testing.T) {
+	st, u, date := writeEnv(t, "off")
+	ctx := context.Background()
+	f := &hubFake{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	local := &fakeModel{provider: "local"}
+	b := &Builder{Store: st, Now: func() time.Time { return now }, Hub: modelhub.New(srv.URL, "mh_t", nil),
+		Models: func(context.Context) (Models, error) { return Models{Local: local}, nil }}
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.jobs) != len(local.prompts) || len(f.jobs) < 2 {
+		t.Fatalf("%d jobs for %d model calls", len(f.jobs), len(local.prompts))
+	}
+	for i, j := range f.jobs {
+		ref := j["ref"].(string)
+		if !strings.HasPrefix(ref, "paper:"+u+":"+date+":") || j["kind"] != "write" || j["provider"] != "ollama" || j["model"] != "fake-local" {
+			t.Errorf("job %d: %v", i, j)
+		}
+		if f.ends[i]["state"] != "done" {
+			t.Errorf("job %d ended %v", i, f.ends[i])
+		}
+	}
+	// A reply that isn't the JSON asked for fails with a short reason that
+	// carries nothing from the paper.
+	f.jobs, f.ends = nil, nil
+	bad := &fakeModel{provider: "local", reply: "Sorry, I can't help with Chip story"}
+	b.Models = func(context.Context) (Models, error) { return Models{Local: bad}, nil }
+	b.Write(ctx, u, date, WriteOptions{Provider: Auto})
+	if len(f.ends) == 0 || f.ends[0]["state"] != "failed" || f.ends[0]["error"] != "bad JSON from model" {
+		t.Errorf("ends %v", f.ends)
+	}
+}
+
+type hubFake struct {
+	mu         sync.Mutex
+	jobs, ends []map[string]any
+}
+
+func (f *hubFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Method == "POST" {
+		f.jobs = append(f.jobs, body)
+		w.WriteHeader(201)
+		fmt.Fprintf(w, `{"id": %d}`, len(f.jobs))
+		return
+	}
+	f.ends = append(f.ends, body)
+}
+
+func TestJobReasonsAreShort(t *testing.T) {
+	for err, want := range map[error]string{
+		fmt.Errorf("%w: dial tcp 10.0.0.1: refused", ai.ErrUnavailable): "model server unreachable",
+		context.DeadlineExceeded: "model timeout",
+		&ai.StatusError{Who: "cloud model", Code: 429, Msg: "slow down"}:             "rate limited",
+		&ai.StatusError{Who: "ollama", Code: 500, Msg: "the prompt was: Dear Alice"}: "ollama HTTP 500",
+		errors.New("ollama: model says Dear Alice"):                                  "model error",
+	} {
+		if got := jobReason(err); got != want || len(got) > 40 {
+			t.Errorf("%v: %q, want %q", err, got, want)
+		}
+	}
+}
+
+func TestMailPromptFollowsTheReader(t *testing.T) {
+	st, u, _ := writeEnv(t, "off")
+	ctx := context.Background()
+	st.EnsureGoogleSources(ctx, u, false, true)
+	srcs, _ := st.Sources(ctx, u)
+	var gmail int64
+	for _, s := range srcs {
+		if s.Kind == "gmail" {
+			gmail = s.ID
+		}
+	}
+	st.SaveItems(ctx, gmail, []store.Item{
+		{ExternalID: "m1", Title: "Your parcel is on its way", Data: map[string]any{"from": "Shipper", "address": "track@ship.example"}, PublishedAt: now.Add(-time.Hour)},
+		{ExternalID: "m2", Title: "Dinner Sunday?", Data: map[string]any{"from": "Mum", "address": "mum@example.com"}, PublishedAt: now.Add(-2 * time.Hour)},
+	})
+	b := &Builder{Store: st, Now: func() time.Time { return now }}
+	date, _ := b.BuildToday(ctx, u)
+	ed, _ := st.EditionByDate(ctx, u, date)
+	for _, s := range ed.Sections {
+		for _, a := range s.Articles {
+			if a.Headline == "Your parcel is on its way" {
+				st.RecordFeedback(ctx, u, a.ID, "down")
+			}
+		}
+	}
+	st.SaveMailNote(ctx, u, "Family first; skip delivery updates.")
+	local := &fakeModel{provider: "local"}
+	b.Models = func(context.Context) (Models, error) { return Models{Local: local}, nil }
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto}); err != nil {
+		t.Fatal(err)
+	}
+	var mailPrompt string
+	for _, p := range local.prompts {
+		if strings.Contains(p, "reader's emails") {
+			mailPrompt = p
+		} else if strings.Contains(p, "delivery updates") || strings.Contains(p, "parcel") {
+			t.Errorf("mail guidance leaked into another prompt:\n%s", p)
+		}
+	}
+	if !strings.Contains(mailPrompt, "Family first; skip delivery updates.") ||
+		!strings.Contains(mailPrompt, "doesn't want to see mail like these") || !strings.Contains(mailPrompt, "From Shipper: Your parcel is on its way") {
+		t.Errorf("mail prompt:\n%s", mailPrompt)
+	}
+}

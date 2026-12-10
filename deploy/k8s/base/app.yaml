@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: paper
+  namespace: paper
+spec:
+  type: ClusterIP
+  selector: { app: paper }
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paper
+  namespace: paper
+spec:
+  # Exactly one: SQLite has one writer, and the overnight schedule runs in
+  # this process. Recreate, so two never open the file across a rollout.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: paper }
+  template:
+    metadata:
+      labels: { app: paper }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: paper
+          image: localhost:32000/paper:latest
+          imagePullPolicy: Always
+          args: ["serve"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          env:
+            - { name: PAPER_ADDR, value: ":8080" }
+            - { name: PAPER_DB, value: /var/lib/paper/paper.db }
+            - { name: PAPER_BASE_PATH, value: /paper }
+            - { name: PAPER_SECURE_COOKIES, value: "true" }
+            # Traefik appends one X-Forwarded-For entry.
+            - { name: FORWARDED_HOPS, value: "1" }
+            - name: PAPER_MASTER_KEYS
+              valueFrom:
+                secretKeyRef: { name: paper-secrets, key: paper_master_keys }
+            # Optional: a model-hub token, for reporting AI jobs to model-hub
+            # (with PAPER_MODELHUB_URL, set in an overlay). Empty or absent: off.
+            - name: PAPER_MODELHUB_TOKEN
+              valueFrom:
+                secretKeyRef: { name: paper-secrets, key: modelhub_token, optional: true }
+          volumeMounts:
+            - { name: db, mountPath: /var/lib/paper }
+            - { name: tmp, mountPath: /tmp }
+          readinessProbe:
+            httpGet: { path: /paper/healthz, port: 8080 }
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /paper/healthz, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: { memory: 48Mi, cpu: 20m }
+            limits: { memory: 256Mi, cpu: "1" }
+      volumes:
+        - name: db
+          persistentVolumeClaim: { claimName: paper-db }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }

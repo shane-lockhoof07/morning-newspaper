@@ -1,0 +1,4 @@
+# Keep Unix line endings everywhere: the shell scripts and manifests run on Linux.
+* text=auto eol=lf
+*.png binary
+*.ps1 text eol=crlf

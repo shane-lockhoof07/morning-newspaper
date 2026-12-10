@@ -1,0 +1,311 @@
+// Package web serves the paper and its settings as server-rendered HTML.
+//
+// No page needs JavaScript: forms post and redirect. That keeps the reader
+// usable on e-ink devices and old browsers, and lets the CSP forbid scripts.
+package web
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"ai-newspaper/internal/auth"
+	"ai-newspaper/internal/collect"
+	"ai-newspaper/internal/edition"
+	"ai-newspaper/internal/google"
+	"ai-newspaper/internal/notify"
+	"ai-newspaper/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+type Server struct {
+	Store    *store.Store
+	Sessions *auth.Sessions
+	Log      *slog.Logger
+	Base     string // URL path prefix, e.g. "/paper"; "" serves at the root
+	Demo     bool
+	Hops     int // trusted proxies in front, for the client IP
+	Collect  *collect.Runner
+	Editions *edition.Builder
+	// FindPlaces searches town names for the weather source; nil hides the search.
+	FindPlaces func(ctx context.Context, name string) ([]collect.Place, error)
+	// FindFeed turns a site address into its feed address; nil takes the
+	// address as given.
+	FindFeed func(ctx context.Context, url string) (string, error)
+	// Notifier sends "your paper is ready" to phones; nil hides the option.
+	Notifier *notify.Sender
+	// ImageClient fetches article pictures for /img/{id}; nil serves none.
+	ImageClient *http.Client
+	// GoogleClient and GoogleEndpoints reach Google (zero endpoints: the real ones).
+	GoogleClient    *http.Client
+	GoogleEndpoints google.Endpoints
+
+	jobs        jobs
+	pages       map[string]*template.Template
+	loginByIP   *auth.Window
+	loginByUser *auth.Window
+}
+
+// WaitForJobs blocks until background AI jobs finish.
+func (s *Server) WaitForJobs() { s.jobs.Wait() }
+
+type ctxKey struct{}
+
+func userFrom(ctx context.Context) *store.User {
+	u, _ := ctx.Value(ctxKey{}).(*store.User)
+	return u
+}
+
+// Handler builds the routes. Call it once.
+func (s *Server) Handler() (http.Handler, error) {
+	funcs := template.FuncMap{
+		"weightLabel":  weightLabel,
+		"weights":      func() []weightOption { return weightOptions },
+		"when":         when,
+		"num":          num,
+		"sectionTitle": sectionTitle,
+		"regions":      regions,
+		"dayLabel":     dayLabel,
+	}
+	s.pages = map[string]*template.Template{}
+	for _, name := range []string{"setup", "login", "home", "settings", "edition", "editions"} {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, err
+		}
+		s.pages[name] = t
+	}
+	eink, err := template.New("eink.html").Funcs(funcs).ParseFS(templateFS, "templates/eink.html")
+	if err != nil {
+		return nil, err
+	}
+	s.pages["eink"] = eink
+	s.loginByIP = &auth.Window{Limit: 20, Span: 15 * time.Minute}
+	s.loginByUser = &auth.Window{Limit: 8, Span: 15 * time.Minute}
+
+	mux := http.NewServeMux()
+	route := func(pattern string, h http.HandlerFunc) {
+		method, path, _ := strings.Cut(pattern, " ")
+		mux.Handle(method+" "+s.Base+path, h)
+	}
+	static, _ := fs.Sub(staticFS, "static")
+	mux.Handle("GET "+s.Base+"/static/", http.StripPrefix(s.Base+"/static/", http.FileServerFS(static)))
+	if s.Base != "" {
+		mux.Handle("GET "+s.Base, http.RedirectHandler(s.Base+"/", http.StatusMovedPermanently))
+	}
+	route("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
+
+	route("GET /setup", s.setupPage)
+	route("POST /setup", s.setupSubmit)
+	route("GET /login", s.loginPage)
+	route("POST /login", s.loginSubmit)
+	route("POST /logout", s.logout)
+
+	route("GET /{$}", s.signedIn(s.home))
+	route("GET /editions/{$}", s.signedIn(s.backIssues))
+	route("GET /editions/{date}", s.signedIn(s.editionPage))
+	route("POST /editions/build", s.signedIn(s.buildNow))
+	route("POST /editions/{date}/regenerate", s.signedIn(s.regenerate))
+	route("GET /eink/{$}", s.signedIn(s.einkPage))
+	route("GET /editions/{date}/eink", s.signedIn(s.einkPage))
+	route("GET /editions/{date}/epub", s.signedIn(s.epubDownload))
+	route("POST /articles/{id}/rate", s.signedIn(s.rate))
+	route("POST /articles/{id}/hide-sender", s.signedIn(s.hideSender))
+	route("POST /settings/google/mail", s.signedIn(s.saveMailNote))
+	route("POST /settings/google/show", s.signedIn(s.showSender))
+	route("GET /img/{id}", s.signedIn(s.articleImage))
+	route("GET /settings/{$}", s.signedIn(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, s.Base+"/settings/sources", http.StatusSeeOther)
+	}))
+	route("GET /settings/{tab}", s.signedIn(s.settingsPage))
+	route("POST /settings/sources/add", s.signedIn(s.addSource))
+	route("POST /settings/sources/{id}/toggle", s.signedIn(s.toggleSource))
+	route("POST /settings/sources/{id}/check", s.signedIn(s.checkSource))
+	route("POST /settings/sources/{id}/delete", s.signedIn(s.deleteSource))
+	route("POST /settings/preferences", s.signedIn(s.savePrefs))
+	route("POST /settings/learn", s.signedIn(s.learnNow))
+	route("POST /settings/notify", s.signedIn(s.saveNotify))
+	route("POST /settings/notify/test", s.signedIn(s.testNotify))
+	route("POST /settings/topics/add", s.signedIn(s.addTopic))
+	route("POST /settings/topics/{id}/weight", s.signedIn(s.setTopicWeight))
+	route("POST /settings/topics/{id}/delete", s.signedIn(s.deleteTopic))
+	route("POST /settings/ai", s.signedIn(s.adminOnly(s.saveAI)))
+	route("POST /settings/schedule", s.signedIn(s.adminOnly(s.saveSchedule)))
+	route("POST /settings/users/add", s.signedIn(s.adminOnly(s.addUser)))
+	route("POST /settings/account/password", s.signedIn(s.changePassword))
+	route("POST /settings/google/app", s.signedIn(s.adminOnly(s.saveGoogleApp)))
+	route("POST /google/connect", s.signedIn(s.googleConnect))
+	route("GET /google/callback", s.signedIn(s.googleCallback))
+	route("POST /google/disconnect", s.signedIn(s.googleDisconnect))
+
+	// Cross-origin POSTs are refused (Origin / Sec-Fetch-Site checks); with
+	// SameSite=Lax cookies this is the CSRF defence. Old browsers that send
+	// neither header are let through, and Lax still covers them.
+	var h http.Handler = http.NewCrossOriginProtection().Handler(mux)
+	return s.headers(h), nil
+}
+
+func (s *Server) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		// form-action also names Google's sign-in: Chrome applies form-action to
+		// the redirect after a form post, and "Connect Google" posts here and is
+		// redirected there.
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		if !strings.HasPrefix(r.URL.Path, s.Base+"/static/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		if r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// signedIn sends a fresh server to setup and anyone without a session to
+// the login page.
+func (s *Server) signedIn(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if n, err := s.Store.CountUsers(ctx); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if n == 0 {
+			http.Redirect(w, r, s.Base+"/setup", http.StatusSeeOther)
+			return
+		}
+		var user *store.User
+		if c, err := r.Cookie(auth.CookieName); err == nil {
+			if id, ok, err := s.Sessions.Lookup(ctx, c.Value); err != nil {
+				s.fail(w, r, err)
+				return
+			} else if ok {
+				user, _ = s.Store.UserByID(ctx, id)
+			}
+		}
+		if user == nil {
+			if r.Method == http.MethodGet {
+				http.Redirect(w, r, s.Base+"/login", http.StatusSeeOther)
+			} else {
+				http.Error(w, "signed out", http.StatusUnauthorized)
+			}
+			return
+		}
+		next(w, r.WithContext(context.WithValue(ctx, ctxKey{}, user)))
+	}
+}
+
+func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if u := userFrom(r.Context()); u == nil || !u.IsAdmin {
+			http.Error(w, "admins only", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// csp is the Content-Security-Policy of every page.
+const csp = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'"
+
+// view is what every template gets.
+type view struct {
+	Base   string
+	Title  string
+	User   *store.User
+	Demo   bool
+	Error  string
+	Notice string
+	Today  string
+	// Dateline replaces today's date in the masthead (an edition's own date).
+	Dateline string
+	Refresh  int // seconds; reloads the page while something is being written
+	Data     any
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, status int, v view) {
+	v.Base, v.Demo, v.User = s.Base, s.Demo, userFrom(r.Context())
+	v.Today = time.Now().Format("Monday, January 2, 2006")
+	if v.Dateline != "" {
+		v.Today = v.Dateline
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := s.pages[page].Execute(w, v); err != nil {
+		s.Log.Error("render", "page", page, "err", err)
+	}
+}
+
+// fail logs an unexpected error and shows a generic page, never the error.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	s.Log.Error("request failed", "path", r.URL.Path, "err", err)
+	http.Error(w, "Something went wrong. It has been logged.", http.StatusInternalServerError)
+}
+
+// userError reports whether err is the user's to fix, and its message.
+func userError(err error) (string, bool) {
+	if errors.Is(err, store.ErrInvalid) {
+		return strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "), true
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return "That item no longer exists.", true
+	}
+	return "", false
+}
+
+// num formats a number from stored JSON (float64) without decimals; other
+// values print as they are, and missing ones as an empty string.
+func num(v any) string {
+	switch n := v.(type) {
+	case float64:
+		return strconv.FormatFloat(math.Round(n), 'f', 0, 64)
+	case int:
+		return strconv.Itoa(n)
+	case nil:
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// sectionTitle is a section's heading: "news:Science" is "Science".
+func sectionTitle(kind string) string {
+	switch {
+	case kind == "weather":
+		return "Weather"
+	case kind == "calendar":
+		return "Your day"
+	case kind == "mail":
+		return "Your inbox"
+	case strings.HasPrefix(kind, "news:"):
+		return strings.TrimPrefix(kind, "news:")
+	}
+	return kind
+}
+
+type region struct{ Code, Name string }
+
+// regions lists the news-search editions, United States first.
+func regions() []region {
+	out := []region{{"US", store.SearchRegions["US"]}}
+	for _, c := range []string{"GB", "CA", "AU", "IE", "NZ", "IN", "ZA"} {
+		out = append(out, region{c, store.SearchRegions[c]})
+	}
+	return out
+}
