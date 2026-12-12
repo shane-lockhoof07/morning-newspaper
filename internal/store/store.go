@@ -176,13 +176,14 @@ type Prefs struct {
 	LearnedNote string
 	CloudMode   string // off, public, all
 	Timezone    string
-	Calm        bool // leave out outrage, gossip and doom unless it matters to the reader
+	Style       string // how the front page should read, in their words
+	Calm        bool   // leave out outrage, gossip and doom unless it matters to the reader
 }
 
 func (s *Store) Prefs(ctx context.Context, userID string) (*Prefs, error) {
 	p := &Prefs{}
-	err := s.DB.QueryRowContext(ctx, `SELECT profile, learned_note, cloud_mode, timezone, calm FROM user_prefs WHERE user_id = ?`, userID).
-		Scan(&p.Profile, &p.LearnedNote, &p.CloudMode, &p.Timezone, &p.Calm)
+	err := s.DB.QueryRowContext(ctx, `SELECT profile, learned_note, cloud_mode, timezone, calm, front_page_style FROM user_prefs WHERE user_id = ?`, userID).
+		Scan(&p.Profile, &p.LearnedNote, &p.CloudMode, &p.Timezone, &p.Calm, &p.Style)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &Prefs{CloudMode: "off", Timezone: "UTC", Calm: true}, nil
 	}
@@ -193,6 +194,9 @@ func (s *Store) SavePrefs(ctx context.Context, userID string, p Prefs) error {
 	if len(p.Profile) > 4000 || len(p.LearnedNote) > 4000 {
 		return invalid("keep the profile and the learned note under 4000 characters each")
 	}
+	if len(p.Style) > 1000 {
+		return invalid("keep how the front page should read under 1000 characters")
+	}
 	switch p.CloudMode {
 	case "off", "public", "all":
 	default:
@@ -201,11 +205,13 @@ func (s *Store) SavePrefs(ctx context.Context, userID string, p Prefs) error {
 	if _, err := time.LoadLocation(p.Timezone); err != nil || p.Timezone == "" || p.Timezone == "Local" {
 		return invalid("unknown time zone %q (use a name like America/Denver)", p.Timezone)
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO user_prefs (user_id, profile, learned_note, cloud_mode, timezone, calm, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO user_prefs (user_id, profile, learned_note, cloud_mode, timezone, calm, front_page_style, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET profile = excluded.profile, learned_note = excluded.learned_note,
-		cloud_mode = excluded.cloud_mode, timezone = excluded.timezone, calm = excluded.calm, updated_at = excluded.updated_at`,
-		userID, strings.TrimSpace(p.Profile), strings.TrimSpace(p.LearnedNote), p.CloudMode, p.Timezone, b2i(p.Calm), s.now())
+		cloud_mode = excluded.cloud_mode, timezone = excluded.timezone, calm = excluded.calm,
+		front_page_style = excluded.front_page_style, updated_at = excluded.updated_at`,
+		userID, strings.TrimSpace(p.Profile), strings.TrimSpace(p.LearnedNote), p.CloudMode, p.Timezone, b2i(p.Calm),
+		strings.TrimSpace(p.Style), s.now())
 	return err
 }
 

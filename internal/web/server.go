@@ -129,9 +129,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("POST /settings/google/show", s.signedIn(s.showSender))
 	route("GET /img/{id}", s.signedIn(s.articleImage))
 	route("GET /settings/{$}", s.signedIn(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, s.Base+"/settings/sources", http.StatusSeeOther)
+		http.Redirect(w, r, s.Base+"/settings/interests", http.StatusSeeOther)
 	}))
 	route("GET /settings/{tab}", s.signedIn(s.settingsPage))
+	route("POST /settings/interests/guidance", s.signedIn(s.saveGuidance))
+	route("POST /settings/interests/{id}", s.signedIn(s.saveInterest))
 	route("POST /settings/sources/add", s.signedIn(s.addSource))
 	route("POST /settings/sources/{id}/toggle", s.signedIn(s.toggleSource))
 	route("POST /settings/sources/{id}/check", s.signedIn(s.checkSource))

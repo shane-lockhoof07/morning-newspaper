@@ -46,12 +46,12 @@
 {{if not $e.Sections}}
 <section class="empty">
   <p>Nothing to print: your sources had no new stories in the last day.</p>
-  <p><a href="{{$b}}/settings/sources">Check your sources</a></p>
+  <p>Check your <a href="{{$b}}/settings/interests">interests</a> and <a href="{{$b}}/settings/sources">sources</a>.</p>
 </section>
 {{end}}
 {{if $v.NoNews}}
-<p class="msg notice">There's no news in your paper yet: add the subjects you care about, or sites you read, in
-  <a href="{{$b}}/settings/sources">Settings › Sources</a>. They appear in your next paper.</p>
+<p class="msg notice">There's no news in your paper yet: add the subjects you care about in
+  <a href="{{$b}}/settings/interests">Settings › Interests</a>, or sites you read in <a href="{{$b}}/settings/sources">Sources</a>. They appear in your next paper.</p>
 {{end}}
 
 {{range $e.Sections}}

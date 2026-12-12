@@ -97,6 +97,8 @@ table.list .hint { overflow-wrap: anywhere; }
 details.add { border: 1px solid var(--rule); background: #fff; padding: .6rem .9rem; margin: .6rem 0; }
 details.add summary { cursor: pointer; font: 16px var(--sans); }
 details.add[open] summary { margin-bottom: .5rem; }
+details.interest > .row { margin-top: .5rem; gap: 1.25rem; }
+details.new { margin-top: 1.2rem; }
 
 details.manual { margin-top: .9rem; }
 details.manual summary { cursor: pointer; margin-bottom: .6rem; }

@@ -2,7 +2,6 @@ package edition
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -355,10 +354,11 @@ mail from real people, school, work, appointments, bills or payments due, delive
 and anything that needs a reply or an action. Leave out marketing, newsletters, receipts and routine
 automated notifications unless they need action. Choose none if nothing matters.
 For each chosen email write "summary": one or two sentences on what it is about and any action, date or
-deadline in it. Never invent details. Also write "intro": one short sentence summing up the inbox
+deadline in it. Today is %s. Give dates as the weekday and date ("Thursday, December 17"), never as
+"today" or "tomorrow": work those out from the day the email was sent. Never invent details. Also write "intro": one short sentence summing up the inbox
 (for example "Two messages need a reply today." or "Nothing in your inbox needs you this morning.").
 Refer to emails by their number as "id".
-`, limit)
+`, limit, w.day().Format(longDay+", 2006"))
 		w.mailGuidance(ctx, &p)
 		p.WriteString("\nEmails:\n")
 	} else {
@@ -380,7 +380,9 @@ Candidates:
 	}
 	for i, c := range cands {
 		fmt.Fprintf(&p, "\n[%d] %s\n    From: %s", i+1, c.Title, publisherOrSender(c))
-		if !c.PublishedAt.IsZero() {
+		if !c.PublishedAt.IsZero() && isMail {
+			fmt.Fprintf(&p, " · sent %s", c.PublishedAt.In(w.loc()).Format(longDay))
+		} else if !c.PublishedAt.IsZero() {
 			fmt.Fprintf(&p, " · %s", ago(c.PublishedAt, w.b.now()))
 		}
 		if body := Shorten(c.Story(), 900); body != "" {
@@ -522,6 +524,84 @@ var briefingSchema = map[string]any{
 	"required": []string{"headline", "body"},
 }
 
+// The front page has its own voice. It isn't told the reader's interests:
+// the stories are already chosen to fit them, and a model that knows them
+// explains its choices ("which aligns with your interest in...").
+const briefingSystem = `You write the front-page column of a small daily newspaper. You write like an
+experienced newspaper reporter: concrete, unhurried, specific.
+Rules:
+- Use only facts given to you. Never invent names, numbers, quotes or details.
+- Report the news itself: who did what, where, and what came of it. Never describe an article, say
+  that a story is interesting, important or relevant, or say why it was chosen.
+- Short declarative sentences with strong verbs. Let one subject follow another without "also",
+  "additionally" or "meanwhile".
+- Name days exactly as they are given to you. Never work out a date yourself.
+- No hype, no advice, no exclamation marks.`
+
+// stockPhrases are the ones that make the column read like a chatbot.
+var stockPhrases = []string{"your interest", "aligns with", "worth reading", "worth your time", "relevant",
+	"additionally", "among the stories", "you should also", "you have time to", "stay informed", "significant update"}
+
+// draftProblems is what the editor sends a draft back for. wrongDay is the
+// serious one: the draft says "tomorrow" though nothing given falls then.
+func draftProblems(ans briefingAnswer, prompt string) (problems []string, wrongDay bool) {
+	draft := strings.ToLower(ans.Headline + " " + ans.Body)
+	if strings.Contains(draft, "tomorrow") && !strings.Contains(strings.ToLower(prompt), "tomorrow") {
+		wrongDay = true
+		problems = append(problems, `It says "tomorrow", but nothing you were given happens tomorrow. Use the weekday and date given.`)
+	}
+	for _, s := range stockPhrases {
+		if strings.Contains(draft, s) {
+			problems = append(problems, fmt.Sprintf("It uses the stock phrase %q. Report the fact itself instead.", s))
+		}
+	}
+	return problems, wrongDay
+}
+
+// writeBriefing asks for the column, and once more if the draft has
+// problems. A draft that only reads badly is still printed; one that
+// still has a day wrong is not.
+func (w *writer) writeBriefing(ctx context.Context, kind, prompt string, private bool) (briefingAnswer, ai.Model, error) {
+	var ans briefingAnswer
+	decode := func(reply string) error {
+		ans = briefingAnswer{}
+		if err := ai.DecodeJSON(reply, &ans); err != nil {
+			return err
+		}
+		if strings.TrimSpace(ans.Body) == "" {
+			return errors.New("the model wrote an empty briefing")
+		}
+		return nil
+	}
+	// The style request isn't a fact: drafts are checked against prompt alone.
+	ask := prompt
+	if s := strings.TrimSpace(w.prefs.Style); s != "" {
+		ask += "\n\nHow the reader asked for this column to be written. Follow it, also where it differs on length or\norder, but keep to the facts and days given:\n" + s
+	}
+	req := ai.Request{System: briefingSystem, Prompt: ask, Schema: briefingSchema, MaxTokens: 1024}
+	m, err := w.generate(ctx, w.sectionRef(kind), "write", private, req, decode)
+	if err != nil {
+		return ans, nil, err
+	}
+	problems, wrongDay := draftProblems(ans, prompt)
+	if len(problems) == 0 {
+		return ans, m, nil
+	}
+	first := ans
+	req.Prompt = fmt.Sprintf("%s\n\nYour first draft was:\n%s\n%s\n\nRewrite it to fix these problems:\n- %s",
+		ask, first.Headline, first.Body, strings.Join(problems, "\n- "))
+	m2, err := w.generate(ctx, w.sectionRef(kind), "write", private, req, decode)
+	if err == nil {
+		if _, stillWrong := draftProblems(ans, prompt); !stillWrong {
+			return ans, m2, nil
+		}
+	}
+	if !wrongDay {
+		return first, m, nil
+	}
+	return ans, nil, errors.New("The model got a date wrong, so its front page was left out.")
+}
+
 func (w *writer) briefing(ctx context.Context, sec store.Section) {
 	out := store.SectionInput{Kind: sec.Kind, NeedsAI: true, Content: map[string]any{}}
 	ed, err := w.b.Store.EditionByDate(ctx, w.userID, w.date)
@@ -534,25 +614,12 @@ func (w *writer) briefing(ctx context.Context, sec store.Section) {
 		w.save(ctx, store.SectionInput{Kind: sec.Kind, NeedsAI: true, Status: "fallback", Content: map[string]any{}})
 		return
 	}
-	var ans briefingAnswer
-	decode := func(reply string) error {
-		ans = briefingAnswer{}
-		if err := ai.DecodeJSON(reply, &ans); err != nil {
-			return err
-		}
-		if strings.TrimSpace(ans.Body) == "" {
-			return errors.New("the model wrote an empty briefing")
-		}
-		return nil
-	}
-	req := ai.Request{System: editorSystem, Prompt: full, Schema: briefingSchema, MaxTokens: 1024}
-	m, err := w.generate(ctx, w.sectionRef(sec.Kind), "write", hasPrivate, req, decode)
+	ans, m, err := w.writeBriefing(ctx, sec.Kind, full, hasPrivate)
 	if err != nil && hasPrivate && w.models.Cloud != nil && cloudAllowed(w.prefs.CloudMode, false) && w.opt.Provider != Local {
 		// The cloud may only see the public part: write the front page from
 		// the weather and the news, leaving the reader's day out.
 		if public, _, ok := w.briefingPrompt(ed, false); ok {
-			req.Prompt = public
-			m, err = w.generate(ctx, w.sectionRef(sec.Kind), "write", false, req, decode)
+			ans, m, err = w.writeBriefing(ctx, sec.Kind, public, false)
 		}
 	}
 	if err != nil {
@@ -567,35 +634,47 @@ func (w *writer) briefing(ctx context.Context, sec store.Section) {
 // calendar and mail are included. It reports whether private content went
 // in, and whether there was anything to write about.
 func (w *writer) briefingPrompt(ed *store.Edition, withPrivate bool) (prompt string, hasPrivate, found bool) {
-	day, _ := time.Parse("2006-01-02", w.date)
+	today := w.day()
 	var p strings.Builder
-	w.readerContext(&p)
-	fmt.Fprintf(&p, "\nWrite the front-page briefing for the paper of %s.\n", day.Format("Monday 2 January 2006"))
+	if w.prefs.Calm {
+		p.WriteString(calmRule)
+	}
+	fmt.Fprintf(&p, "\nWrite the front-page briefing for the paper of %s.\n", today.Format(longDay+", 2006"))
 	for _, s := range ed.Sections {
 		switch {
 		case s.Kind == "weather":
-			b, _ := json.Marshal(s.Content["places"])
-			fmt.Fprintf(&p, "\nWeather (JSON from the forecast service): %s\n", b)
-			found = true
+			if lines := weatherLines(s.Content["places"], w.prefs.Timezone); lines != "" {
+				fmt.Fprintf(&p, "\nToday's forecast:\n%s", lines)
+				found = true
+			}
 		case s.Kind == "calendar" && withPrivate:
 			days, _ := s.Content["days"].([]any)
 			if len(days) == 0 {
 				continue
 			}
-			today, _ := days[0].(map[string]any)
-			evs, _ := today["events"].([]any)
-			p.WriteString("\nThe reader's calendar today:")
-			if len(evs) == 0 {
-				p.WriteString(" nothing scheduled.")
-			}
-			for _, e := range evs {
-				ev, _ := e.(map[string]any)
-				fmt.Fprintf(&p, "\n- %s: %s", str(ev["time"]), str(ev["title"]))
-				if l := str(ev["location"]); l != "" {
-					fmt.Fprintf(&p, " (at %s)", l)
+			for i, d := range days {
+				d, _ := d.(map[string]any)
+				evs, _ := d["events"].([]any)
+				if i > 0 && len(evs) == 0 {
+					continue
 				}
+				when := "today"
+				if t, err := time.Parse("2006-01-02", str(d["date"])); err == nil {
+					when = whenIs(t, today)
+				}
+				fmt.Fprintf(&p, "\nThe reader's calendar for %s, which is %s:", str(d["label"]), when)
+				if len(evs) == 0 {
+					p.WriteString(" nothing scheduled.")
+				}
+				for _, e := range evs {
+					ev, _ := e.(map[string]any)
+					fmt.Fprintf(&p, "\n- %s: %s", str(ev["time"]), str(ev["title"]))
+					if l := str(ev["location"]); l != "" {
+						fmt.Fprintf(&p, " (at %s)", l)
+					}
+				}
+				p.WriteString("\n")
 			}
-			p.WriteString("\n")
 			hasPrivate, found = true, true
 		case s.Kind == "mail" && withPrivate && s.Status == "ok":
 			p.WriteString("\nEmails worth knowing about:")
@@ -603,7 +682,10 @@ func (w *writer) briefingPrompt(ed *store.Edition, withPrivate bool) (prompt str
 				p.WriteString(" none.")
 			}
 			for _, a := range s.Articles {
-				fmt.Fprintf(&p, "\n- from %s: %s", a.SourceName, Shorten(a.Summary, 200))
+				fmt.Fprintf(&p, "\n- from %s: %s", a.SourceName, Shorten(a.Summary, 300))
+				if notes := dateNotes(a.Headline+"\n"+a.Summary, today); notes != "" {
+					fmt.Fprintf(&p, " (%s)", notes)
+				}
 			}
 			p.WriteString("\n")
 			hasPrivate, found = true, true
@@ -614,7 +696,11 @@ func (w *writer) briefingPrompt(ed *store.Edition, withPrivate bool) (prompt str
 				if i == 3 {
 					break
 				}
-				fmt.Fprintf(&p, "- %s (%s)", a.Headline, a.SourceName)
+				fmt.Fprintf(&p, "- %s (%s", a.Headline, a.SourceName)
+				if !a.PublishedAt.IsZero() {
+					fmt.Fprintf(&p, ", published %s", a.PublishedAt.In(w.loc()).Format(longDay))
+				}
+				p.WriteString(")")
 				if a.Summary != "" && s.Status == "ok" {
 					fmt.Fprintf(&p, ": %s", Shorten(a.Summary, 300))
 				}
@@ -624,15 +710,64 @@ func (w *writer) briefingPrompt(ed *store.Edition, withPrivate bool) (prompt str
 		}
 	}
 	p.WriteString(`
-Write "headline": at most 10 words, the most useful thing about the reader's morning.
-Write "body": 3 to 6 sentences. Start with what the weather means for the day in practical terms
-(temperatures in the units given). If their calendar or email is given, say what's on today and what
-needs their attention, plainly. Then point to the two or three stories most worth reading, by what
-they are about. Friendly but not chatty. No greeting line, no sign-off, no lists.`)
+Write "headline": at most 10 words, a newspaper headline with a verb, on the strongest item above.
+Write "body": one paragraph of 4 to 7 sentences, in this order:
+1. The day's weather at home in one sentence, with the high or low. Mention another place only if its
+   weather is unusual.
+2. What is on the calendar or in the mail that has a date or needs an answer, with its day and time
+   as given. Call the reader "you" here and nowhere else. If nothing does, skip this.
+3. The two or three strongest news stories, each told in a sentence or two by its most telling fact.
+No greeting, no sign-off, no lists, and no mention of "the reader", articles, sections or interests.`)
 	return p.String(), hasPrivate, found
 }
 
+// weatherLines is today's forecast for each place, one per line, home (the
+// place in the reader's time zone) first. The temperature "now" is left out:
+// it was measured in the middle of the night.
+func weatherLines(places any, homeZone string) string {
+	list, _ := places.([]any)
+	var home, away strings.Builder
+	for _, x := range list {
+		pl, _ := x.(map[string]any)
+		day, _ := pl["today"].(map[string]any)
+		high, ok1 := day["high"].(float64)
+		low, ok2 := day["low"].(float64)
+		if !ok1 || !ok2 {
+			continue
+		}
+		units, _ := pl["units"].(map[string]any)
+		out, label := &away, ""
+		if home.Len() == 0 && str(pl["timezone"]) == homeZone {
+			out, label = &home, " (home)"
+		}
+		fmt.Fprintf(out, "- %s%s: ", str(pl["place"]), label)
+		if c := str(day["condition"]); c != "" {
+			fmt.Fprintf(out, "%s, ", strings.ToLower(c))
+		}
+		fmt.Fprintf(out, "high %.0f%s, low %.0f%s", high, str(units["temperature"]), low, str(units["temperature"]))
+		if r, ok := day["rain_chance"].(float64); ok {
+			fmt.Fprintf(out, ", %.0f%% chance of rain or snow", r)
+		}
+		out.WriteString("\n")
+	}
+	return home.String() + away.String()
+}
+
 // ---------------------------------------------------------------- helpers --
+
+// day is the paper's date.
+func (w *writer) day() time.Time {
+	d, _ := time.Parse("2006-01-02", w.date)
+	return d
+}
+
+// loc is the reader's time zone.
+func (w *writer) loc() *time.Location {
+	if l, err := time.LoadLocation(w.prefs.Timezone); err == nil {
+		return l
+	}
+	return time.UTC
+}
 
 func (w *writer) save(ctx context.Context, sec store.SectionInput) {
 	// A fresh context: a cancelled run must still leave the section in a
