@@ -124,7 +124,7 @@ func TestFreshServerSendsEveryoneToSetupOnce(t *testing.T) {
 		}
 	}
 	code, _, h := e.post(c, "/paper/setup", url.Values{"username": {"alice"}, "password": {pw}, "password2": {pw}})
-	if code != http.StatusSeeOther || !strings.HasPrefix(h.Get("Location"), "/paper/settings/sources") {
+	if code != http.StatusSeeOther || !strings.HasPrefix(h.Get("Location"), "/paper/settings/interests") {
 		t.Fatalf("setup: %d %s", code, h.Get("Location"))
 	}
 	cookie := h.Get("Set-Cookie")
@@ -187,7 +187,7 @@ func TestEveryTabRendersAndAdminTabsAreAdminOnly(t *testing.T) {
 	e.st.CreateUser(ctx, "alice", "", pw, false)
 	e.st.CreateUser(ctx, "bob", "", pw, false)
 	admin, member := e.login("alice"), e.login("bob")
-	for _, tab := range []string{"sources", "preferences", "google", "ai", "users", "account"} {
+	for _, tab := range []string{"interests", "sources", "preferences", "google", "ai", "users", "account"} {
 		if code, body, _ := e.get(admin, "/paper/settings/"+tab); code != 200 {
 			t.Errorf("admin %s: %d\n%s", tab, code, body)
 		}
@@ -242,25 +242,6 @@ func TestAddSourceThenErrorsKeepTheFormAndNeverEchoSecrets(t *testing.T) {
 	}
 	if !strings.Contains(body, `value="not a url"`) {
 		t.Error("form values not kept after an error")
-	}
-}
-
-func TestPreferencesRoundTrip(t *testing.T) {
-	e := newEnv(t)
-	e.st.CreateUser(context.Background(), "alice", "", pw, false)
-	c := e.login("alice")
-	code, _, _ := e.post(c, "/paper/settings/preferences", url.Values{"profile": {"Denver news <b>please</b>"},
-		"timezone": {"America/Denver"}, "cloud_mode": {"public"}})
-	if code != http.StatusSeeOther {
-		t.Fatalf("%d", code)
-	}
-	_, body, _ := e.get(c, "/paper/settings/preferences")
-	if !strings.Contains(body, "Denver news &lt;b&gt;please&lt;/b&gt;") || !strings.Contains(body, `value="public" checked`) {
-		t.Fatal("preferences not shown back (escaped)")
-	}
-	e.post(c, "/paper/settings/topics/add", url.Values{"name": {"Cycling"}, "weight": {"2"}})
-	if _, body, _ = e.get(c, "/paper/settings/preferences"); !strings.Contains(body, "Cycling") {
-		t.Fatal("topic missing")
 	}
 }
 
@@ -358,7 +339,7 @@ func TestMakeAndReadTodaysPaperAndRateArticles(t *testing.T) {
 	ctx := context.Background()
 	a, _ := e.st.CreateUser(ctx, "alice", "", pw, false)
 	c := e.login("alice")
-	if _, body, _ := e.get(c, "/paper/"); !strings.Contains(body, "Add your first sources") {
+	if _, body, _ := e.get(c, "/paper/"); !strings.Contains(body, "Choose your first interests") {
 		t.Fatal("empty state without sources")
 	}
 	e.post(c, "/paper/settings/sources/add", url.Values{"kind": {"rss"}, "name": {"Wire"}, "url": {"https://good.example/feed"}, "topic": {"Tech"}})

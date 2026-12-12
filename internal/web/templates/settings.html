@@ -5,9 +5,117 @@
   {{range $d.Tabs}}<a href="{{$b}}/settings/{{.ID}}"{{if eq .ID $d.Tab}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
 </nav>
 
+{{if eq $d.Tab "interests"}}{{$a := $d.AddForm}}
+<section>
+  <p class="lede">What you want to read about. The paper searches the news for each interest every night, and each gets
+    its own section. <strong>If a subject isn't here, the paper doesn't look for it.</strong></p>
+
+  {{range $d.Interests}}{{$row := .}}
+  <details class="add interest"{{if .Open}} open{{end}}>
+    <summary><strong>{{.Name}}</strong> <span class="hint">{{weightLabel .Weight}}{{if not .Enabled}} · paused{{end}}{{if eq .LastStatus "error"}} · <span class="bad">last search failed</span>{{end}}{{with index .Config "description"}} · {{.}}{{end}}</span></summary>
+    <form method="post" action="{{$b}}/settings/interests/{{.ID}}" class="stack">
+      <label>Name <span class="hint">also its section in the paper</span>
+        <input name="name" required maxlength="60" value="{{.EditName}}"></label>
+      <label>What you like about it <span class="hint">optional; your AI model uses this to pick the best stories</span>
+        <textarea name="description" rows="3" maxlength="1000">{{.Description}}</textarea></label>
+      <label>Search words <span class="hint">optional; the name is used if blank. Use OR between alternatives and a
+        minus to exclude</span>
+        <input name="query" maxlength="200" placeholder="{{.EditName}}" value="{{.Query}}"></label>
+      <div class="row">
+        <label>News from <select name="region">{{range regions}}<option value="{{.Code}}"{{if eq $row.Region .Code}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq (weightLabel $row.Weight) .Label}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      </div>
+      <button>Save {{.Name}}</button>
+    </form>
+    <p class="hint">{{if .LastRunAt}}{{if eq .LastStatus "ok"}}{{.ItemCount}} stor{{if eq .ItemCount 1}}y{{else}}ies{{end}} found lately{{with .LatestItem}}; the newest: <em>{{.}}</em>{{end}}{{else}}<span class="bad">The last search failed</span>: {{.LastError}}{{end}}{{else}}Not searched yet{{end}}</p>
+    <div class="row">
+      <form method="post" action="{{$b}}/settings/sources/{{.ID}}/check" class="inline"><button class="link">Search now</button></form>
+      <form method="post" action="{{$b}}/settings/sources/{{.ID}}/toggle" class="inline">
+        <input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+        <button class="link">{{if .Enabled}}Pause{{else}}Resume{{end}}</button></form>
+      <form method="post" action="{{$b}}/settings/sources/{{.ID}}/delete" class="inline"><button class="link danger">Remove</button></form>
+    </div>
+  </details>
+  {{else}}
+  <p class="empty-note">No interests yet. Add the first one below.</p>
+  {{end}}
+
+  <details class="add new"{{if eq (index $a "kind") "search"}} open{{end}}>
+    <summary>Add an interest</summary>
+    <p class="hint">Describe a subject and the paper searches the news for it every night, from any publisher. Each
+      story shows who published it, so you find out who covers what you like.</p>
+    <form method="post" action="{{$b}}/settings/sources/add" class="stack">
+      <input type="hidden" name="kind" value="search">
+      <label>Name <span class="hint">also its section in the paper</span>
+        <input name="name" required maxlength="60" placeholder="e.g. Archaeology" value="{{index $a "name"}}"></label>
+      <label>What you like about it <span class="hint">optional; your AI model uses this to pick the best stories</span>
+        <textarea name="description" rows="3" maxlength="1000" placeholder="e.g. New excavations, ancient DNA, lost cities and how people lived. Not treasure-hunting TV shows.">{{index $a "description"}}</textarea></label>
+      <label>Search words <span class="hint">optional; the name is used if blank. Use OR between alternatives and a
+        minus to exclude, e.g. <code>archaeology OR excavation -game</code></span>
+        <input name="query" maxlength="200" value="{{index $a "query"}}"></label>
+      <div class="row">
+        <label>News from <select name="region">{{range regions}}<option value="{{.Code}}"{{if eq (index $a "region") .Code}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq .Label "Normal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      </div>
+      <button>Add interest</button>
+    </form>
+  </details>
+
+  {{if $d.Sections}}
+  <h2>Sections from your sites</h2>
+  <p class="hint">These come from the sites you follow in <a href="{{$b}}/settings/sources">Sources</a>.</p>
+  <table class="list">
+    <tbody>
+    {{range $d.Sections}}{{$t := .}}
+    <tr>
+      <td><strong>{{.Name}}</strong><br><span class="hint">{{if .From}}{{range $i, $n := .From}}{{if $i}}, {{end}}{{$n}}{{end}}{{else}}Nothing brings in news for this. Add it as an interest above, or remove it.{{end}}</span></td>
+      {{if .From}}
+      <td class="actions">
+        <form method="post" action="{{$b}}/settings/topics/add" class="inline">
+          <input type="hidden" name="name" value="{{.Name}}">
+          <select name="weight" aria-label="Amount of {{.Name}}">{{range weights}}<option value="{{.Value}}"{{if eq (weightLabel $t.Weight) .Label}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+          <button class="link">Set</button></form>
+      </td>
+      {{else}}
+      <td class="actions"><form method="post" action="{{$b}}/settings/topics/{{.ID}}/delete" class="inline"><button class="link danger">Remove</button></form></td>
+      {{end}}
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+
+  <h2>For the whole paper</h2>
+  <form method="post" action="{{$b}}/settings/interests/guidance" class="stack">
+    <label>Anything that applies to every section?
+      <span class="hint">Plain words, e.g. "Skip celebrity news and betting odds. Prefer local reporting." This helps
+        choose among the stories found; it doesn't search for anything. To get news on a subject, add it as an
+        interest above.</span>
+      <textarea name="profile" rows="4" maxlength="4000">{{or (index $f "profile") $d.Prefs.Profile}}</textarea></label>
+
+    <label>What it has learned from your ratings
+      <span class="hint">Rewritten weekly by your AI model from your "More like this" and "Less like this".
+        {{if not $d.Learned.At.IsZero}}Last written {{$d.Learned.At.Format "Jan 2"}}.{{end}}
+        Edit or delete anything that's wrong; start a line with <code>*</code> to keep it exactly as you wrote it.</span>
+      <textarea name="learned_note" rows="5" maxlength="4000" placeholder="Nothing yet: rate a few articles first.">{{or (index $f "learned_note") $d.Prefs.LearnedNote}}</textarea></label>
+    {{if or $d.Likes $d.Dislikes}}
+    <p class="hint">From your ratings so far:
+      {{with $d.Likes}}you tend to like {{range $i, $l := .}}{{if $i}}, {{end}}{{$l.Name}}{{end}}.{{end}}
+      {{with $d.Dislikes}}You tend to skip {{range $i, $l := .}}{{if $i}}, {{end}}{{$l.Name}}{{end}}.{{end}}
+      These nudge which stories reach your paper.</p>
+    {{end}}
+    <button>Save</button>
+  </form>
+  <form method="post" action="{{$b}}/settings/learn" class="inline">
+    <button class="link"{{if $d.Learning}} disabled{{end}}>{{if $d.Learning}}Learning from your ratings…{{else}}Update what it has learned now{{end}}</button>
+  </form>
+</section>
+{{end}}
+
 {{if eq $d.Tab "sources"}}
 <section>
-  <p class="lede">Where your paper gets its material. Each source is checked overnight.
+  <p class="lede">The particular places your paper reads: sites, weather and your own accounts. Each is checked overnight.
+    Subjects to search the news for are under <a href="{{$b}}/settings/interests">Interests</a>.
     <span class="badge private">private</span> sources are only ever read by your own AI model, never a cloud one.</p>
 
   {{if $d.Sources}}
@@ -18,12 +126,12 @@
     <tr{{if not .Enabled}} class="off"{{end}}>
       <td><strong>{{.Name}}</strong>
         {{if eq .Kind "rss"}}<br><span class="hint">{{index .Config "url"}}{{with index .Config "topic"}} · {{.}}{{end}}</span>{{end}}
-        {{if eq .Kind "search"}}<br><span class="hint">{{with index .Config "site"}}following {{.}} through news search{{else}}searching for “{{index .Config "query"}}”{{end}}{{with index .Config "description"}} · {{.}}{{end}}{{if index .Config "site"}}{{with index .Config "topic"}} · {{.}}{{end}}{{end}}</span>{{end}}
+        {{if eq .Kind "search"}}<br><span class="hint">following {{index .Config "site"}} through news search{{with index .Config "topic"}} · {{.}}{{end}}</span>{{end}}
         {{if eq .Kind "weather"}}<br><span class="hint">{{index .Config "latitude"}}, {{index .Config "longitude"}} · {{index .Config "units"}}</span>{{end}}
         {{if eq .Kind "workout"}}<br><span class="hint">{{index .Config "url"}} · token {{if .HasSecret "token"}}saved{{else}}not set{{end}}</span>{{end}}
         {{if .ItemCount}}<br><span class="hint">{{.ItemCount}} item{{if ne .ItemCount 1}}s{{end}} · latest: <em>{{.LatestItem}}</em></span>{{end}}
       </td>
-      <td>{{.KindLabel}} {{if eq .Privacy "private"}}<span class="badge private">private</span>{{end}}</td>
+      <td>{{if eq .Kind "search"}}Site{{else}}{{.KindLabel}}{{end}} {{if eq .Privacy "private"}}<span class="badge private">private</span>{{end}}</td>
       <td>{{if .LastRunAt}}{{if eq .LastStatus "ok"}}OK{{else}}<span class="bad">Failed</span>: {{.LastError}}{{end}}{{else}}<span class="hint">not yet</span>{{end}}</td>
       <td class="actions">
         <form method="post" action="{{$b}}/settings/sources/{{.ID}}/check" class="inline"><button class="link">Check now</button></form>
@@ -42,27 +150,6 @@
   {{end}}
 
   <h2>Add a source</h2>
-  <details class="add"{{if eq (index $f "kind") "search"}} open{{end}}>
-    <summary>Something you're interested in</summary>
-    <p class="hint">Describe a subject and the paper searches the news for it every night, from any publisher. Each
-      story shows who published it, so you find out who covers what you like.</p>
-    <form method="post" action="{{$b}}/settings/sources/add" class="stack">
-      <input type="hidden" name="kind" value="search">
-      <label>Name <span class="hint">also its section in the paper</span>
-        <input name="name" required maxlength="60" placeholder="e.g. Archaeology" value="{{index $f "name"}}"></label>
-      <label>What you like about it <span class="hint">optional; your AI model uses this to pick the best stories</span>
-        <textarea name="description" rows="3" maxlength="1000" placeholder="e.g. New excavations, ancient DNA, lost cities and how people lived. Not treasure-hunting TV shows.">{{index $f "description"}}</textarea></label>
-      <label>Search words <span class="hint">optional; the name is used if blank. Use OR between alternatives and a
-        minus to exclude, e.g. <code>archaeology OR excavation -game</code></span>
-        <input name="query" maxlength="200" value="{{index $f "query"}}"></label>
-      <div class="row">
-        <label>News from <select name="region">{{range regions}}<option value="{{.Code}}"{{if eq (index $f "region") .Code}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-        <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq .Label "Normal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-      </div>
-      <button>Add interest</button>
-    </form>
-  </details>
-
   <details class="add"{{if eq (index $f "kind") "rss"}} open{{end}}>
     <summary>A specific site</summary>
     <p class="hint">Paste the address of a news site or blog you like. The paper finds its news feed for you.</p>
@@ -141,27 +228,14 @@
 {{if eq $d.Tab "preferences"}}
 <section>
   <form method="post" action="{{$b}}/settings/preferences" class="stack">
-    <h2>About you</h2>
-    <label>What do you want from your morning paper?
-      <span class="hint">Plain words. The AI reads this every night. e.g. "I follow local Denver news, AI research and
-        cycling. Skip celebrity news. Keep it short on weekdays."</span>
-      <textarea name="profile" rows="5" maxlength="4000">{{or (index $f "profile") $d.Prefs.Profile}}</textarea></label>
-
-    <label>What it has learned from your ratings
-      <span class="hint">Rewritten weekly by your AI model from your "More like this" and "Less like this".
-        {{if not $d.Learned.At.IsZero}}Last written {{$d.Learned.At.Format "Jan 2"}}.{{end}}
-        Edit or delete anything that's wrong; start a line with <code>*</code> to keep it exactly as you wrote it.</span>
-      <textarea name="learned_note" rows="5" maxlength="4000" placeholder="Nothing yet: rate a few articles first.">{{or (index $f "learned_note") $d.Prefs.LearnedNote}}</textarea></label>
-    {{if or $d.Likes $d.Dislikes}}
-    <p class="hint">From your ratings so far:
-      {{with $d.Likes}}you tend to like {{range $i, $l := .}}{{if $i}}, {{end}}{{$l.Name}}{{end}}.{{end}}
-      {{with $d.Dislikes}}You tend to skip {{range $i, $l := .}}{{if $i}}, {{end}}{{$l.Name}}{{end}}.{{end}}
-      These nudge which stories reach your paper.</p>
-    {{end}}
-
     <label class="choice"><input type="checkbox" name="calm"{{if $d.Prefs.Calm}} checked{{end}}>
       <span><strong>A calm paper.</strong> Leave out outrage, gossip, crime for its own sake and doom-laden pieces unless
         they affect you, and write in an even tone. The news that matters stays in.</span></label>
+
+    <label>How should the front page read?
+      <span class="hint">Optional, in plain words. e.g. "Keep it to three sentences on weekdays. Start with the news,
+        then the weather."</span>
+      <textarea name="style" rows="3" maxlength="1000">{{or (index $f "style") $d.Prefs.Style}}</textarea></label>
 
     <label>Time zone <span class="hint">Used for "today" and for the overnight schedule, e.g. America/Denver</span>
       <input name="timezone" required value="{{or (index $f "timezone") $d.Prefs.Timezone}}"></label>
@@ -181,10 +255,6 @@
     </fieldset>
     <button>Save preferences</button>
   </form>
-  <form method="post" action="{{$b}}/settings/learn" class="inline">
-    <button class="link"{{if $d.Learning}} disabled{{end}}>{{if $d.Learning}}Learning from your ratings…{{else}}Update what it has learned now{{end}}</button>
-  </form>
-
   {{if $d.CanNotify}}
   <h2>Tell me when it's ready</h2>
   <p class="hint">Get "Your paper has been delivered!" on your phone; tap it to open the paper. Install the free
@@ -200,30 +270,6 @@
   {{if $d.Notify}}<form method="post" action="{{$b}}/settings/notify/test" class="inline"><button class="secondary">Send a test notification</button></form>{{end}}
   {{end}}
 
-  <h2>Topics</h2>
-  <p class="hint">How much of each subject you want. Feedback on articles adjusts these over time.</p>
-  {{if $d.Topics}}
-  <table class="list">
-    <tbody>
-    {{range $d.Topics}}{{$t := .}}
-    <tr>
-      <td><strong>{{.Name}}</strong></td>
-      <td>
-        <form method="post" action="{{$b}}/settings/topics/{{.ID}}/weight" class="inline">
-          <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq (weightLabel $t.Weight) .Label}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-          <button class="link">Set</button></form>
-      </td>
-      <td class="actions"><form method="post" action="{{$b}}/settings/topics/{{.ID}}/delete" class="inline"><button class="link danger">Remove</button></form></td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table>
-  {{end}}
-  <form method="post" action="{{$b}}/settings/topics/add" class="row">
-    <label>New topic <input name="name" required maxlength="60" placeholder="e.g. Space exploration"></label>
-    <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq .Label "Normal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-    <button>Add topic</button>
-  </form>
 </section>
 {{end}}
 

@@ -69,8 +69,9 @@ Without `PAPER_DEMO`, the first visit asks you to create the administrator accou
      each story with the ones you liked.
 3. **Set the schedule** in *Settings › AI*: when the paper is made, in your time zone, and
    how long to wait for the AI computer.
-4. **Add sources and interests** in *Settings › Sources*, and say what you want from the
-   paper in *Settings › Preferences*.
+4. **Add your interests** in *Settings › Interests*: the paper searches the news for each one.
+   Add weather and particular sites in *Settings › Sources*, and say how the front page
+   should read in *Settings › Preferences*.
 5. **Phone notifications** (optional): install the free [ntfy](https://ntfy.sh) app,
    subscribe to a long random topic and paste its address in *Preferences*. You get "Your
    paper has been delivered!" at the time you choose, and tapping it opens the paper.

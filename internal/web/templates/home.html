@@ -5,13 +5,13 @@
   <p role="status"><strong>Your first paper is being made.</strong> Today's news is being gathered and read; then your
     AI model writes it up. This takes a few minutes, and this page updates by itself.</p>
   {{else if eq (index .Data "SourceCount") 0}}
-  <p>Your paper is put together overnight from the sources you choose. You don't have any yet.</p>
-  <p><a class="button" href="{{.Base}}/settings/sources">Add your first sources</a></p>
+  <p>Your paper is put together overnight from the subjects and sites you choose. You don't have any yet.</p>
+  <p><a class="button" href="{{.Base}}/settings/interests">Choose your first interests</a></p>
   {{else}}
   <p>Your paper is put together overnight from your {{index .Data "SourceCount"}} source{{if ne (index .Data "SourceCount") 1}}s{{end}}.
     You don't have to wait: make one now from what they have so far.</p>
   <form method="post" action="{{.Base}}/editions/build"><button>Make today's paper now</button></form>
-  <p class="hint"><a href="{{.Base}}/settings/preferences">Tell it what you're interested in</a></p>
+  <p class="hint"><a href="{{.Base}}/settings/interests">Tell it what you're interested in</a></p>
   {{end}}
 </section>
 {{end}}

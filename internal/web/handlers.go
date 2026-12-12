@@ -63,7 +63,7 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.startSession(w, r, id, "/settings/sources?saved=welcome")
+	s.startSession(w, r, id, "/settings/interests?saved=welcome")
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +124,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 type tab struct{ ID, Label string }
 
 func (s *Server) tabs(u *store.User) []tab {
-	t := []tab{{"sources", "Sources"}, {"preferences", "Preferences"}, {"google", "Google"}}
+	t := []tab{{"interests", "Interests"}, {"sources", "Sources"}, {"preferences", "Preferences"}, {"google", "Google"}}
 	if u.IsAdmin {
 		t = append(t, tab{"ai", "AI"}, tab{"users", "Users"})
 	}
@@ -135,7 +135,6 @@ type settingsData struct {
 	Tab     string
 	Tabs    []tab
 	Sources []store.Source
-	Topics  []store.Topic
 	Prefs   *store.Prefs
 	AI      *store.AISettings
 	Users   []store.User
@@ -147,6 +146,10 @@ type settingsData struct {
 	LocalStatus string   // plain-words result of checking it
 	LocalOK     bool
 	Form        map[string]string // values to put back after an error
+
+	Interests []interestRow
+	Sections  []sectionRow
+	AddForm   map[string]string // Form, when it was the new-interest form
 
 	Learned  store.Learned
 	Likes    []edition.Leaning
@@ -168,7 +171,8 @@ type settingsData struct {
 }
 
 var notices = map[string]string{
-	"welcome":      "Your account is ready. Add a few sources to get your first paper.",
+	"welcome":      "Your account is ready. Add a few subjects you care about to get your first paper; weather and particular sites are under Sources.",
+	"interest":     "Interest added. Its stories appear in your next paper.",
 	"source":       "Source added.",
 	"site":         "That site has no news feed, so the paper will follow it through a news search instead. Its stories appear as they are published.",
 	"saved":        "Saved.",
@@ -206,8 +210,16 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 	}
 	var err error
 	switch tabID {
+	case "interests":
+		err = s.loadInterests(ctx, u, &d)
 	case "sources":
-		d.Sources, err = s.Store.Sources(ctx, u.ID)
+		var all []store.Source
+		all, err = s.Store.Sources(ctx, u.ID)
+		for _, src := range all {
+			if !src.IsInterest() {
+				d.Sources = append(d.Sources, src)
+			}
+		}
 		d.PlaceSearch = s.FindPlaces != nil
 		if q := strings.TrimSpace(r.URL.Query().Get("place")); q != "" && d.PlaceSearch {
 			if len(q) > 100 {
@@ -225,24 +237,13 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 			}
 		}
 	case "preferences":
-		if d.Prefs, err = s.Store.Prefs(ctx, u.ID); err == nil {
-			d.Topics, err = s.Store.Topics(ctx, u.ID)
-		}
+		d.Prefs, err = s.Store.Prefs(ctx, u.ID)
 		if err == nil {
 			d.Notify, err = s.Store.Notify(ctx, u.ID)
 			d.CanNotify = s.Notifier != nil
 		}
 		if err == nil {
 			d.AI, err = s.Store.AISettings(ctx)
-		}
-		if err == nil {
-			d.Learned, err = s.Store.Learned(ctx, u.ID)
-		}
-		if err == nil {
-			var sig []store.Signal
-			sig, err = s.Store.Signals(ctx, u.ID, time.Now().AddDate(0, 0, -180))
-			d.Likes, d.Dislikes = edition.TasteFrom(sig, time.Now()).Leanings()
-			d.Learning = s.jobs.busy(u.ID)
 		}
 	case "ai":
 		if d.AI, err = s.Store.AISettings(ctx); err == nil {
@@ -331,7 +332,10 @@ func (s *Server) addSource(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r.Context())
 	ctx := r.Context()
-	notice := "source"
+	tab, notice := "sources", "source"
+	if in.Kind == "search" {
+		tab, notice = "interests", "interest"
+	}
 	// A site's home page is fine: find its feed, so nobody needs to know
 	// what RSS is.
 	if in.Kind == "rss" && s.FindFeed != nil && isWebAddress(in.Config["url"]) {
@@ -368,7 +372,7 @@ func (s *Server) addSource(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.check(ctx, u.ID, id) // so the list shows at once whether it works
 	}
-	s.afterPost(w, r, "sources", notice, err)
+	s.afterPost(w, r, tab, notice, err)
 }
 
 func isWebAddress(raw string) bool {
@@ -399,18 +403,22 @@ func (s *Server) check(ctx context.Context, userID string, id int64) error {
 
 func (s *Server) checkSource(w http.ResponseWriter, r *http.Request) {
 	err := s.check(r.Context(), userFrom(r.Context()).ID, pathID(r))
-	s.afterPost(w, r, "sources", "checked", err)
+	s.afterPost(w, r, s.sourceTab(r), "checked", err)
 }
 
 func (s *Server) toggleSource(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	err := s.Store.SetSourceEnabled(r.Context(), userFrom(r.Context()).ID, pathID(r), r.PostForm.Get("enabled") == "1")
-	s.afterPost(w, r, "sources", "saved", err)
+	s.afterPost(w, r, s.sourceTab(r), "saved", err)
 }
 
 func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
-	err := s.Store.DeleteSource(r.Context(), userFrom(r.Context()).ID, pathID(r))
-	s.afterPost(w, r, "sources", "removed", err)
+	tab, remove := s.sourceTab(r), s.Store.DeleteSource
+	if tab == "interests" {
+		remove = s.Store.DeleteInterest
+	}
+	err := remove(r.Context(), userFrom(r.Context()).ID, pathID(r))
+	s.afterPost(w, r, tab, "removed", err)
 }
 
 func (s *Server) savePrefs(w http.ResponseWriter, r *http.Request) {
@@ -419,9 +427,13 @@ func (s *Server) savePrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	err := s.Store.SavePrefs(r.Context(), userFrom(r.Context()).ID, store.Prefs{
-		Profile: f.Get("profile"), LearnedNote: f.Get("learned_note"),
-		CloudMode: f.Get("cloud_mode"), Timezone: strings.TrimSpace(f.Get("timezone")), Calm: f.Get("calm") == "on"})
+	id := userFrom(r.Context()).ID
+	p, err := s.Store.Prefs(r.Context(), id)
+	if err == nil {
+		p.CloudMode, p.Timezone = f.Get("cloud_mode"), strings.TrimSpace(f.Get("timezone"))
+		p.Calm, p.Style = f.Get("calm") == "on", f.Get("style")
+		err = s.Store.SavePrefs(r.Context(), id, *p)
+	}
 	s.afterPost(w, r, "preferences", "saved", err)
 }
 
@@ -453,18 +465,18 @@ func formWeight(r *http.Request) float64 {
 func (s *Server) addTopic(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	err := s.Store.AddTopic(r.Context(), userFrom(r.Context()).ID, r.PostForm.Get("name"), formWeight(r))
-	s.afterPost(w, r, "preferences", "saved", err)
+	s.afterPost(w, r, "interests", "saved", err)
 }
 
 func (s *Server) setTopicWeight(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	err := s.Store.SetTopicWeight(r.Context(), userFrom(r.Context()).ID, pathID(r), formWeight(r))
-	s.afterPost(w, r, "preferences", "saved", err)
+	s.afterPost(w, r, "interests", "saved", err)
 }
 
 func (s *Server) deleteTopic(w http.ResponseWriter, r *http.Request) {
 	err := s.Store.DeleteTopic(r.Context(), userFrom(r.Context()).ID, pathID(r))
-	s.afterPost(w, r, "preferences", "removed", err)
+	s.afterPost(w, r, "interests", "removed", err)
 }
 
 func (s *Server) saveAI(w http.ResponseWriter, r *http.Request) {
@@ -584,7 +596,7 @@ func (s *Server) learnNow(w http.ResponseWriter, r *http.Request) {
 	}) {
 		notice = "busy"
 	}
-	http.Redirect(w, r, s.Base+"/settings/preferences?saved="+notice, http.StatusSeeOther)
+	http.Redirect(w, r, s.Base+"/settings/interests?saved="+notice, http.StatusSeeOther)
 }
 
 // saveMailNote stores what the reader says about their mail.
