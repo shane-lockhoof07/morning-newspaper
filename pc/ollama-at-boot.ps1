@@ -72,11 +72,13 @@ if (-not $hostSetting) { $hostSetting = '0.0.0.0:11434' }
 $models = $ModelsDir
 if (-not (Test-Path (Join-Path $models 'manifests'))) { throw "No Ollama models in $models. Pass -ModelsDir <path>." }
 $keepAlive = [Environment]::GetEnvironmentVariable('OLLAMA_KEEP_ALIVE', 'User')
+$contextLength = [Environment]::GetEnvironmentVariable('OLLAMA_CONTEXT_LENGTH', 'User')
 
 New-Item -ItemType Directory -Force $Dir | Out-Null
 $lines = @('@echo off', "set OLLAMA_HOST=$hostSetting")
 if ($models) { $lines += "set OLLAMA_MODELS=$models" }
 if ($keepAlive) { $lines += "set OLLAMA_KEEP_ALIVE=$keepAlive" }
+if ($contextLength) { $lines += "set OLLAMA_CONTEXT_LENGTH=$contextLength" }
 $lines += "`"$OllamaExe`" serve >> `"$Dir\ollama.log`" 2>&1"
 Set-Content -Path $Launcher -Value $lines -Encoding ascii
 
