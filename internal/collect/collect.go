@@ -1,5 +1,5 @@
 // Package collect fetches items from a user's sources: news feeds, weather,
-// and (later) calendar, mail and the user's own apps.
+// calendar, mail and the user's own apps.
 package collect
 
 import (
@@ -46,7 +46,7 @@ func NewRunner(st *store.Store, log *slog.Logger, demo bool) *Runner {
 		"weather":         &Weather{Client: client},
 		"rss":             &RSS{Client: client},
 		"search":          &Search{Client: client},
-		"workout":         unavailable("Reading Workout Tracker isn't available yet. It's coming in an update."),
+		"workout":         &Workout{Store: st, Client: client},
 		"google_calendar": &Google{Store: st, Client: client},
 		"gmail":           &Google{Store: st, Client: client},
 	}

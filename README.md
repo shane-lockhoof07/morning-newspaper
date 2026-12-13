@@ -26,6 +26,7 @@ there's nothing more to scroll.
 | **Interests** | Describe a subject ("Archaeology: digs and discoveries, not politics"). Every night the paper searches the news for it, from any publisher, and shows who wrote each story. |
 | **Sites and feeds** | Paste a site's address. The paper finds its news feed, or follows the site through news search if it has none. |
 | **Weather** | Search for your town. |
+| **Workout Tracker** | Optional. The sessions planned for you today, from [Workout Tracker](https://github.com/shane-lockhoof07/workout-tracker), with a read-only token. See [Workout Tracker](#workout-tracker-optional). |
 | **Google Calendar and Gmail** | Optional, read-only. See [Google](#google-optional). |
 
 For each new story, the paper reads the article on the publisher's site, so the AI
@@ -95,6 +96,17 @@ register. Two things matter:
 
 Then each reader presses **Connect Google**. Access is read-only, and **Disconnect** deletes
 everything the paper collected from it.
+
+## Workout Tracker (optional)
+
+1. In Workout Tracker, open *Account › Connected apps* and create a token.
+2. In *Settings › Sources › Workout Tracker*, enter the address of its feed port (8081) and the
+   token. In the same Kubernetes cluster that is
+   `http://api.workout-tracker.svc.cluster.local:8081`.
+
+The server needs permission to call a private address: name the host in `OUTBOUND_ALLOW_HOSTS`,
+and on Kubernetes add a NetworkPolicy on each side for port 8081. Today's sessions are printed as
+planned; no AI model sees them.
 
 ## Commands
 

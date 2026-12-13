@@ -97,14 +97,15 @@ func TestOldPaperOffersToday(t *testing.T) {
 	ctx := context.Background()
 	u, _ := e.st.CreateUser(ctx, "alice", "", pw, false)
 	c := e.login("alice")
-	old := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	now := time.Now().UTC() // the reader's time zone
+	old := now.AddDate(0, 0, -3).Format("2006-01-02")
 	if _, err := e.st.SaveEdition(ctx, u, old, []store.SectionInput{{Kind: "calendar", Status: "ok",
-		Content: map[string]any{"days": []any{map[string]any{"date": time.Now().Format("2006-01-02"), "label": "Tomorrow"}}}}}); err != nil {
+		Content: map[string]any{"days": []any{map[string]any{"date": now.Format("2006-01-02"), "label": "Tomorrow"}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	_, body, _ := e.get(c, "/paper/")
 	if !strings.Contains(body, "there isn't one for today yet") || !strings.Contains(body, "Make today's paper now") ||
-		!strings.Contains(body, "Today, "+time.Now().Format("Monday, January 2")) {
+		!strings.Contains(body, "Today, "+now.Format("Monday, January 2")) {
 		t.Errorf("home with an old paper:\n%s", body)
 	}
 	if _, body, _ := e.get(c, "/paper/editions/"+old); strings.Contains(body, "Make today's paper now") || !strings.Contains(body, "Back to the latest paper") {

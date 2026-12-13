@@ -211,12 +211,15 @@
 
   <details class="add"{{if eq (index $f "kind") "workout"}} open{{end}}>
     <summary>Workout Tracker <span class="badge private">private</span></summary>
-    <p class="hint">Recent training and today's plan from your Workout Tracker app. Create a read-only token in that
-      app and paste it here; it is stored encrypted.</p>
+    <p class="hint">The sessions planned for you today, from your Workout Tracker app. In that app, open
+      <em>Account › Connected apps</em>, create a token and paste it here; it is stored encrypted. No AI model
+      is shown your training.</p>
     <form method="post" action="{{$b}}/settings/sources/add" class="stack">
       <input type="hidden" name="kind" value="workout">
-      <label>Workout Tracker address <input name="url" type="url" required placeholder="https://your-server/workouts" value="{{index $f "url"}}"></label>
-      <label>Read-only token <input name="token" type="password" autocomplete="off"></label>
+      <label>Workout Tracker address <input name="url" type="url" required placeholder="http://api.workout-tracker.svc.cluster.local:8081" value="{{index $f "url"}}">
+        <span class="hint">Its feed address, on port 8081: not the one you open in your browser. The example is for both apps
+        running in the same Kubernetes cluster. The server's administrator has to allow private addresses.</span></label>
+      <label>Read-only token <input name="token" type="password" autocomplete="off" required></label>
       <button>Add Workout Tracker</button>
     </form>
   </details>

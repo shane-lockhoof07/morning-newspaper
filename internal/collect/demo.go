@@ -18,6 +18,13 @@ func (Demo) Collect(_ context.Context, src store.Source) ([]store.Item, error) {
 		return []store.Item{{ExternalID: "forecast:" + today, Title: src.Name + ": Partly cloudy, high 54°F, low 31°F",
 			Data: map[string]any{"place": src.Name, "today": map[string]any{"date": today, "high": 54, "low": 31,
 				"condition": "Partly cloudy", "rain_chance": 10}}}}, nil
+	case "workout":
+		// The demo reader's day (seedDemo), wherever the server is.
+		if loc, err := time.LoadLocation("America/Denver"); err == nil {
+			today = time.Now().In(loc).Format("2006-01-02")
+		}
+		return []store.Item{workoutDay(today, []workoutSession{{Title: "Easy run", StartTime: "06:30", DurationMin: 45, Distance: "4.5 mi",
+			Description: "- 10 min easy to warm up\n- 30 min steady\n  - able to hold a conversation\n- 5 min walk"}})}, nil
 	case "rss":
 		topic := src.Config["topic"]
 		var out []store.Item
