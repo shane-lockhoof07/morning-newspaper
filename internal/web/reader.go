@@ -84,6 +84,32 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 				b.WriteString("</ul>\n")
 			}
 			out = append(out, chapter{"Your day", template.HTML(b.String())})
+		case s.Kind == "training":
+			sessions, _ := s.Content["sessions"].([]any)
+			if len(sessions) == 0 {
+				b.WriteString("<p>Nothing planned today.</p>\n")
+			}
+			for _, se := range sessions {
+				sm, _ := se.(map[string]any)
+				fmt.Fprintf(&b, "<h2>%s</h2>\n", esc(str(sm["title"])))
+				var facts []string
+				for _, k := range []string{"time", "details"} {
+					if f := str(sm[k]); f != "" {
+						facts = append(facts, f)
+					}
+				}
+				if len(facts) > 0 {
+					fmt.Fprintf(&b, "<p class=\"by\">%s</p>\n", esc(strings.Join(facts, " · ")))
+				}
+				if steps, _ := sm["steps"].([]any); len(steps) > 0 {
+					b.WriteString("<ul>\n")
+					for _, st := range steps {
+						fmt.Fprintf(&b, "<li>%s</li>\n", esc(str(st)))
+					}
+					b.WriteString("</ul>\n")
+				}
+			}
+			out = append(out, chapter{"Your training", template.HTML(b.String())})
 		case s.Kind == "mail":
 			if s.Status == "ok" {
 				if i := str(s.Content["intro"]); i != "" {

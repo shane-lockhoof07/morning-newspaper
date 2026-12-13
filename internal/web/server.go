@@ -293,6 +293,8 @@ func sectionTitle(kind string) string {
 		return "Weather"
 	case kind == "calendar":
 		return "Your day"
+	case kind == "training":
+		return "Your training"
 	case kind == "mail":
 		return "Your inbox"
 	case strings.HasPrefix(kind, "news:"):

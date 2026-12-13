@@ -1,6 +1,7 @@
 package edition
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -9,11 +10,14 @@ import (
 )
 
 // Personal builds the reader's own sections from their private sources:
-// "Your day" (calendar, today and tomorrow) and "Your inbox" (the last
-// day's mail). now must be in the reader's time zone.
+// "Your day" (calendar, today and tomorrow), "Your training" (today's planned
+// sessions) and "Your inbox" (the last day's mail). now must be in the reader's time zone.
 func Personal(items []store.DigestItem, now time.Time) []store.SectionInput {
 	var out []store.SectionInput
 	if sec, ok := calendarSection(items, now); ok {
+		out = append(out, sec)
+	}
+	if sec, ok := trainingSection(items, now); ok {
 		out = append(out, sec)
 	}
 	if sec, ok := mailSection(items, now); ok {
@@ -97,6 +101,52 @@ func calendarSection(items []store.DigestItem, now time.Time) (store.SectionInpu
 		out = append(out, map[string]any{"label": label, "date": day.Format("2006-01-02"), "events": evs})
 	}
 	return store.SectionInput{Kind: "calendar", Status: "ok", Content: map[string]any{"days": out}}, true
+}
+
+// trainingSection is the plan for today from Workout Tracker. A plan fetched
+// for another day is not printed. It's printed as planned and kept out of
+// every prompt: no model sees it.
+func trainingSection(items []store.DigestItem, now time.Time) (store.SectionInput, bool) {
+	today := now.Format("2006-01-02")
+	have := false
+	sessions := []any{}
+	for _, it := range items {
+		if it.SourceKind != "workout" || str(it.Data["date"]) != today {
+			continue
+		}
+		have = true
+		list, _ := it.Data["sessions"].([]any)
+		for _, s := range list {
+			s, _ := s.(map[string]any)
+			var details []string
+			if min, _ := s["minutes"].(float64); min > 0 {
+				details = append(details, minutes(int(min)))
+			}
+			if d := str(s["distance"]); d != "" {
+				details = append(details, d)
+			}
+			m := map[string]any{"title": str(s["title"]), "details": strings.Join(details, " · "), "steps": s["steps"]}
+			if t, err := time.Parse("15:04", str(s["start"])); err == nil {
+				m["time"] = t.Format("3:04 PM")
+			}
+			sessions = append(sessions, m)
+		}
+	}
+	if !have {
+		return store.SectionInput{}, false
+	}
+	return store.SectionInput{Kind: "training", Status: "ok", Content: map[string]any{"date": today, "sessions": sessions}}, true
+}
+
+// minutes writes a length of time: "45 min", "1 h 30 min".
+func minutes(n int) string {
+	switch {
+	case n < 60:
+		return fmt.Sprintf("%d min", n)
+	case n%60 == 0:
+		return fmt.Sprintf("%d h", n/60)
+	}
+	return fmt.Sprintf("%d h %d min", n/60, n%60)
 }
 
 // mailSection is the last day's mail: mail from people before newsletters.

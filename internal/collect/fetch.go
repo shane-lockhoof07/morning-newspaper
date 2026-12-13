@@ -69,6 +69,11 @@ func NewClient(timeout time.Duration) *http.Client {
 
 // get fetches raw with the app's headers and returns at most MaxBody bytes.
 func get(ctx context.Context, c *http.Client, raw string, accept string) ([]byte, error) {
+	return getAuth(ctx, c, raw, accept, "")
+}
+
+// getAuth is get with a bearer token, when there is one.
+func getAuth(ctx context.Context, c *http.Client, raw, accept, token string) ([]byte, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("not a web address: %q", raw)
@@ -80,6 +85,9 @@ func get(ctx context.Context, c *http.Client, raw string, accept string) ([]byte
 	req.Header.Set("User-Agent", UserAgent)
 	if accept != "" {
 		req.Header.Set("Accept", accept)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.Do(req)
 	if err != nil {

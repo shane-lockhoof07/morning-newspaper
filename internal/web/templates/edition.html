@@ -88,6 +88,18 @@
   </div>
   {{end}}
 </section>
+{{else if eq .Kind "training"}}
+<section class="day training" aria-label="Your training">
+  <h2 class="section-head">Your training</h2>
+  {{with index .Content "sessions"}}
+  <ul class="events">
+    {{range .}}<li><span class="ev-time">{{with index . "time"}}{{.}}{{else}}Today{{end}}</span>
+      <span class="ev-title">{{index . "title"}}</span>
+      {{with index . "details"}}<span class="ev-where">{{.}}</span>{{end}}
+      {{with index . "steps"}}<ul class="steps">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</li>{{end}}
+  </ul>
+  {{else}}<p class="hint">Nothing planned today.</p>{{end}}
+</section>
 {{else if eq .Kind "mail"}}
 <section class="inbox" id="inbox" aria-label="Your inbox">
   <h2 class="section-head">Your inbox</h2>

@@ -314,6 +314,7 @@ func seedDemo(st *store.Store, runner *collect.Runner, builder *edition.Builder)
 	}
 	for _, in := range []store.SourceInput{
 		{Kind: "weather", Name: "Home", Config: map[string]string{"latitude": "39.74", "longitude": "-104.99", "units": "imperial"}},
+		{Kind: "workout", Config: map[string]string{"url": "https://workouts.example"}},
 		{Kind: "rss", Name: "Example Tech News", Config: map[string]string{"url": "https://example.com/tech/feed", "topic": "Technology"}},
 		{Kind: "rss", Name: "Example Science", Config: map[string]string{"url": "https://example.com/science/feed", "topic": "Science"}},
 	} {
