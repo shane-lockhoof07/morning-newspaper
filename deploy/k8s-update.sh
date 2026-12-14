@@ -1,74 +1,75 @@
 #!/usr/bin/env bash
 #
-# Build, push and roll out the paper on a single-node k3s cluster.
+# Apply the paper's manifests on a single-node k3s cluster and run a released
+# version of it. Nothing is built here: the images come from ghcr.io.
 #
-# Runs ON the node: the image is built locally and pushed to a local
-# registry, then the manifests are rendered with kustomize and applied.
+#   deploy/k8s-update.sh --version v1.2.0         install or move to a release
+#   deploy/k8s-update.sh                          apply the manifests, keep the
+#                                                 version that runs now
+#   deploy/k8s-update.sh --overlay ../my/overlay  your hostname, storage and AI computer
 #
-#   deploy/k8s-update.sh                          base manifests (paper.example.com)
-#   deploy/k8s-update.sh --overlay ../my/overlay  your hostname and AI computer
-#   deploy/k8s-update.sh --skip-build             apply manifests and restart only
-#   deploy/k8s-update.sh --rebuild                build without the Docker cache
+# Check out the same version of this repo first (git checkout v1.2.0), so that
+# the manifests fit. Moving to another version does not back up: see README.
 #
-# First time? Create the Secret: deploy/k8s/secrets.example.yaml.
+# First time? Create the Secret (deploy/k8s/secrets.example.yaml).
 #
 set -euo pipefail
-
-GREEN='\033[0;32m'; BLUE='\033[0;34m'; RED='\033[0;31m'; NC='\033[0m'
-info() { echo -e "${BLUE}$*${NC}"; }
-ok()   { echo -e "${GREEN}$*${NC}"; }
-err()  { echo -e "${RED}$*${NC}" >&2; }
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NS="paper"
 OVERLAY="$REPO/deploy/k8s/base"
-REGISTRY="localhost:32000"
-REBUILD=false
-SKIP_BUILD=false
+IMAGE="ghcr.io/shane-lockhoof07/morning-newspaper"
+VERSION=""
 
-# k3s keeps its kubeconfig root-readable only.
-KUBECTL="kubectl"
-[[ -r /etc/rancher/k3s/k3s.yaml ]] || KUBECTL="sudo kubectl"
+KUBECTL="${KUBECTL:-}"
+if [[ -z "$KUBECTL" ]]; then
+    KUBECTL="kubectl"
+    [[ -r /etc/rancher/k3s/k3s.yaml ]] || KUBECTL="sudo kubectl"
+fi
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --overlay) OVERLAY="$(cd "$2" && pwd)"; shift 2 ;;
-        --registry) REGISTRY="$2"; shift 2 ;;
-        --rebuild) REBUILD=true; shift ;;
-        --skip-build) SKIP_BUILD=true; shift ;;
+        --version) VERSION="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
-        *) err "Unknown argument: $1"; usage; exit 1 ;;
+        *) echo "Unknown argument: $1" >&2; usage; exit 1 ;;
     esac
 done
 
 if ! $KUBECTL get secret paper-secrets -n "$NS" >/dev/null 2>&1; then
-    err "Secret paper-secrets is missing in namespace $NS."
-    err "Create it first: deploy/k8s/secrets.example.yaml"
+    echo "Secret paper-secrets is missing in namespace $NS: see deploy/k8s/secrets.example.yaml" >&2
     exit 1
 fi
 
-if ! $SKIP_BUILD; then
-    IMAGE="$REGISTRY/paper:latest"
-    args=()
-    $REBUILD && args+=(--no-cache)
-    info "Building $IMAGE"
-    docker build "${args[@]+"${args[@]}"}" \
-        --label "org.opencontainers.image.revision=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)" \
-        -t "$IMAGE" "$REPO"
-    docker push "$IMAGE"
+# What runs now, with its digest if it has one (an Update button puts it there).
+running="$($KUBECTL get deployment paper -n "$NS" --ignore-not-found \
+    -o 'jsonpath={.spec.template.spec.containers[?(@.name=="paper")].image}')"
+if [[ -n "$VERSION" ]]; then
+    [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+        { echo "--version is like v1.2.0" >&2; exit 1; }
+    image="$IMAGE:$VERSION"
+    [[ "$running" != "$image@"* ]] || image="$running"
+elif [[ "$running" == "$IMAGE:v"* ]]; then
+    image="$running"
+else
+    echo "No released version runs here yet (${running:-nothing does}): pass --version." >&2
+    echo "Releases: https://github.com/shane-lockhoof07/morning-newspaper/releases" >&2
+    exit 1
 fi
 
-# An overlay usually lives outside this repo (it holds your hostnames), so
-# kustomize must be allowed to load the base from here.
-info "Applying $OVERLAY"
-$KUBECTL kustomize --load-restrictor=LoadRestrictionsNone "$OVERLAY" | $KUBECTL apply -f -
+echo "Applying $OVERLAY with $image"
+manifests="$($KUBECTL kustomize --load-restrictor=LoadRestrictionsNone "$OVERLAY")"
+manifests="${manifests//"$IMAGE:latest"/$image}"
+# Every one of them, or the containers would run different versions.
+if [[ -n "$(grep -F "$IMAGE" <<<"$manifests" | grep -vF "image: $image")" ]]; then
+    echo "The manifests name another version of $IMAGE; leave it at :latest there." >&2
+    exit 1
+fi
+$KUBECTL apply -f - <<<"$manifests"
 
-# The tag is always :latest, so the manifests do not change between builds:
-# a restart is what makes the pod pull the new image.
-info "Restarting"
-$KUBECTL rollout restart deployment/paper -n "$NS"
-$KUBECTL rollout status deployment/paper -n "$NS" --timeout=180s
-
-ok "Deployed."
+# The same image doesn't restart by itself, but a Secret may have changed.
+[[ "$image" != "$running" ]] || $KUBECTL rollout restart deployment/paper -n "$NS"
+$KUBECTL rollout status deployment/paper -n "$NS" --timeout=300s
+echo "Deployed $image"

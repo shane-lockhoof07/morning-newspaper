@@ -15,3 +15,18 @@ spec:
   resources:
     requests:
       storage: 1Gi
+---
+# Copies of the database (backup.yaml). On local-path they sit on the same
+# disk as the database: in an overlay, put them on another one.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paper-backups
+  namespace: paper
+  labels: { app.kubernetes.io/component: storage }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi

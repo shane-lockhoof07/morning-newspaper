@@ -42,14 +42,21 @@ func TestMigrationsApplyOnceAndInOrder(t *testing.T) {
 	}
 }
 
-func TestRefusesADatabaseFromANewerBuild(t *testing.T) {
+// After a failed update the previous version runs on the newer database.
+func TestRunsOnADatabaseFromANewerBuild(t *testing.T) {
 	ctx := context.Background()
 	conn, _ := Open(filepath.Join(t.TempDir(), "t.db"))
 	defer conn.Close()
 	Migrate(ctx, conn)
+	if newer, err := Newer(ctx, conn); newer || err != nil {
+		t.Fatal(newer, err)
+	}
 	conn.Exec(`INSERT INTO schema_migrations VALUES (999, 'future', 'x')`)
-	if _, err := Migrate(ctx, conn); err == nil {
-		t.Fatal("must refuse")
+	if applied, err := Migrate(ctx, conn); err != nil || len(applied) != 0 {
+		t.Fatal(applied, err)
+	}
+	if newer, err := Newer(ctx, conn); !newer || err != nil {
+		t.Fatal(newer, err)
 	}
 }
 

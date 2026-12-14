@@ -1,0 +1,61 @@
+# Nightly copy of the database to the paper-backups volume; the newest 14
+# stay. A Job made from this with BACKUP_TAG=pre-v1.2.0 writes
+# paper-pre-v1.2.0-<time>.db instead (the newest 5 stay), so a copy made
+# before an update never replaces a nightly one.
+#
+# Going back to a copy: scale the Deployment to 0, put the file in place of
+# paper.db on the paper-db volume, delete paper.db-wal and paper.db-shm there,
+# scale back to 1.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+  namespace: paper
+spec:
+  schedule: "45 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app: db-backup }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: snapshot
+              image: ghcr.io/shane-lockhoof07/morning-newspaper:latest
+              args: ["snapshot", "--dir", "/backup"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              env:
+                - { name: PAPER_DB, value: /var/lib/paper/paper.db }
+              volumeMounts:
+                # Not read-only: reading a database the app has open needs
+                # SQLite's shared files beside it.
+                - { name: db, mountPath: /var/lib/paper }
+                - { name: backup, mountPath: /backup }
+                - { name: tmp, mountPath: /tmp }
+              resources:
+                requests: { memory: 32Mi, cpu: 10m }
+                limits: { memory: 256Mi, cpu: 500m }
+          volumes:
+            - name: db
+              persistentVolumeClaim: { claimName: paper-db }
+            - name: backup
+              persistentVolumeClaim: { claimName: paper-backups }
+            - name: tmp
+              emptyDir: { sizeLimit: 64Mi }

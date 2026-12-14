@@ -446,6 +446,49 @@
 </section>
 {{end}}
 
+{{if eq $d.Tab "updates"}}{{with $d.Update}}
+<section>
+  {{if .Phase}}
+  <p class="msg notice" role="status">Updating from {{.Job.From}} to {{.Job.To}}: <strong>{{.Phase}}</strong>.</p>
+  <p>This page reloads by itself. The paper is away for a few seconds while the new version starts; if you land on an
+    error page, load it again.</p>
+  <p><a class="button" href="{{$b}}/settings/updates">Look now</a></p>
+  {{else}}
+  {{if .Result}}<p class="msg {{if .Bad}}error{{else}}notice{{end}}" role="status">{{.Result}}{{if .Bad}}{{range .Job.Reasons}} Reason: {{.}}.{{end}}{{end}}</p>{{end}}
+  {{if .Status}}
+  <p>Running <strong>{{$d.Version}}</strong>{{if .Available}}. <strong>{{.Latest}}</strong> is available{{if .URL}}: <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">what changed</a>{{end}}.{{else if .Latest}}, the newest release.{{else}}.{{end}}</p>
+  {{if .CanUpdate}}
+  <ul>
+    <li>The database is copied first.</li>
+    {{if .SchemaChange}}<li><strong>This release changes the database.</strong> If the update fails, the old version comes back but the database keeps the change.</li>{{end}}
+    <li>The paper is away for a few seconds. If the new version isn't healthy, the old one is put back.</li>
+  </ul>
+  <form method="post" action="{{$b}}/settings/updates">
+    <input type="hidden" name="to" value="{{.Latest}}">
+    <button>Update to {{.Latest}}</button>
+  </form>
+  {{else if .Hold}}
+  <p><strong>Updates are on hold</strong> until someone has looked at what went wrong{{if not .Bad}}: {{.Hold.Reason}}{{end}}.
+    A fixed release can be installed once the hold is lifted:</p>
+  <pre>kubectl -n app-updater exec deploy/app-updater -- /app-updater release-hold {{.App}}</pre>
+  {{else if .Available}}
+  <p>The button isn't available for this one:</p>
+  <ul>{{range .Why}}<li>{{.}}</li>{{end}}</ul>
+  {{if .ManualSteps}}<p>Read what changed, then {{if .Command}}run:</p><pre>{{.Command}}</pre>{{else}}follow <a href="https://github.com/shane-lockhoof07/morning-newspaper#update" target="_blank" rel="noopener noreferrer">Update in the README</a>.</p>{{end}}{{end}}
+  {{end}}
+  {{if .CheckError}}<p class="hint">Looking for new releases failed: {{.CheckError}}</p>{{end}}
+  {{else}}
+  <p>Running <strong>{{$d.Version}}</strong>.</p>
+  {{if .Failed}}<p class="msg error">The updater didn't answer, so this page can't tell whether there is a newer release. If an
+    update is running, that can be normal for a moment.</p>{{end}}
+  <p>New versions are listed under <a href="https://github.com/shane-lockhoof07/morning-newspaper/releases" target="_blank" rel="noopener noreferrer">Releases</a>.
+    {{if .Command}}To update, run this with the version you want:</p><pre>{{.Command}}</pre>{{else}}To update, follow
+    <a href="https://github.com/shane-lockhoof07/morning-newspaper#update" target="_blank" rel="noopener noreferrer">Update in the README</a>.</p>{{end}}
+  {{end}}
+  {{end}}
+</section>
+{{end}}{{end}}
+
 {{if eq $d.Tab "account"}}
 <section>
   <p>Signed in as <strong>{{.User.DisplayName}}</strong> ({{.User.Username}}).</p>

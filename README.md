@@ -56,9 +56,7 @@ Without `PAPER_DEMO`, the first visit asks you to create the administrator accou
 ## Setting it up for real
 
 1. **Run the server** somewhere that's always on, such as a Raspberry Pi, a home server or
-   an old laptop. Set `PAPER_MASTER_KEYS` (make one with `paper new-master-key`) so tokens
-   and keys are stored encrypted. Kubernetes manifests are in [`deploy/k8s`](deploy/k8s), and
-   `deploy/k8s-update.sh` builds and rolls out on a single-node k3s.
+   an old laptop: see [Run it](#run-it).
 2. **Set up your AI model** in *Settings › AI*. Use [Ollama](https://ollama.com) on any
    computer with a decent GPU; a 4B model such as `qwen3.5:4b` writes a paper in under a
    minute on an 8 GB card. The page shows whether the model is connected.
@@ -81,6 +79,67 @@ Without `PAPER_DEMO`, the first visit asks you to create the administrator accou
 If the AI isn't available overnight, you still get a plain paper with headlines and
 summaries as published, and a banner explaining why. One button rewrites it with your model,
 or with the cloud model if you allow that.
+
+## Run it
+
+Each [release](https://github.com/shane-lockhoof07/morning-newspaper/releases) comes as an
+image for PCs and ARM boards: `ghcr.io/shane-lockhoof07/morning-newspaper`.
+
+### Docker
+
+```sh
+docker run --rm ghcr.io/shane-lockhoof07/morning-newspaper new-master-key   # once; keep it safe
+docker run -d --name paper --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  -v paper-db:/var/lib/paper -e TZ=America/Denver \
+  -e PAPER_MASTER_KEYS='1:...' \
+  ghcr.io/shane-lockhoof07/morning-newspaper:v1.0.0
+```
+
+Open http://localhost:8080/paper/. To reach it from other devices, put an HTTPS proxy in
+front and set `FORWARDED_HOPS=1`.
+
+### Kubernetes
+
+Built for a single-node k3s. [`deploy/k8s/base`](deploy/k8s/base) has a placeholder hostname;
+point a kustomize overlay at it for your own.
+
+```sh
+git clone https://github.com/shane-lockhoof07/morning-newspaper.git && cd morning-newspaper
+git checkout v1.0.0
+kubectl apply -f deploy/k8s/base/namespace.yaml
+cp deploy/k8s/secrets.example.yaml /tmp/secrets.yaml   # fill in, apply, delete
+deploy/k8s-update.sh --version v1.0.0                  # or also --overlay <your overlay>
+```
+
+### Update
+
+*Settings › Updates* (administrators) shows the version that runs. With an
+[app-updater](https://github.com/shane-lockhoof07/updater) set up, it also shows whether there
+is a newer one, with a button to install it: it copies the database first and puts the old
+version back if the new one isn't healthy. The button needs `PAPER_UPDATER_URL` and
+`PAPER_UPDATER_TOKEN` (on Kubernetes: Secret `paper-updater`).
+
+By hand, back up first, then:
+
+- **Docker:** `docker rm -f paper`, and run the command above with the new version.
+- **Kubernetes:** `git fetch --tags && git checkout v1.1.0`, then
+  `deploy/k8s-update.sh --version v1.1.0`. Without `--version` the script applies the
+  manifests and keeps the version that runs.
+
+The version before also runs on a database the new one has changed, so you can go back one
+release.
+
+### Back up
+
+```sh
+mkdir -p backups && sudo chown 65532 backups   # once; the user the paper runs as
+docker run --rm -v paper-db:/var/lib/paper -v "$PWD/backups:/backup" \
+  ghcr.io/shane-lockhoof07/morning-newspaper:v1.0.0 snapshot --dir /backup
+```
+
+Keep the master key too. On Kubernetes a nightly job copies the database to the
+`paper-backups` volume; for one now:
+`kubectl -n paper create job --from=cronjob/db-backup before-update`.
 
 ## Google (optional)
 
@@ -116,8 +175,10 @@ paper nightly          gather everything and write everyone's paper now
 paper collect          fetch every enabled source now
 paper edition          make today's paper from what was collected
 paper create-user      add a user from the terminal
+paper snapshot         copy the database while the app runs (--dir DIRECTORY)
 paper new-master-key   print a key for PAPER_MASTER_KEYS
 paper migrate          apply database migrations and exit
+paper version          print the version
 ```
 
 The few settings that can't be made in the browser are environment variables, listed at the

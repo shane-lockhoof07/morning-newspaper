@@ -187,3 +187,5 @@ details > summary { cursor: pointer; font: 15px var(--sans); margin: .5rem 0; }
 .plain-list { list-style: none; padding: 0; }
 .plain-list li { padding: .3em 0; border-bottom: 1px solid var(--rule, #ddd); }
 .mails .rate { margin-top: .25em; }
+
+pre { font-size: 13px; line-height: 1.5; background: #efebe2; padding: .6rem .8rem; overflow-x: auto; }

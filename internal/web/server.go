@@ -53,6 +53,12 @@ type Server struct {
 	// GoogleClient and GoogleEndpoints reach Google (zero endpoints: the real ones).
 	GoogleClient    *http.Client
 	GoogleEndpoints google.Endpoints
+	// Version is this build's version, for Settings › Updates.
+	Version string
+	// Updater looks for new releases and installs them; nil shows how to
+	// update by hand instead. UpdateCommand is this install's way to do that.
+	Updater       Updater
+	UpdateCommand string
 
 	jobs        jobs
 	pages       map[string]*template.Template
@@ -147,6 +153,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("POST /settings/topics/{id}/delete", s.signedIn(s.deleteTopic))
 	route("POST /settings/ai", s.signedIn(s.adminOnly(s.saveAI)))
 	route("POST /settings/schedule", s.signedIn(s.adminOnly(s.saveSchedule)))
+	route("POST /settings/updates", s.signedIn(s.adminOnly(s.startUpdate)))
 	route("POST /settings/users/add", s.signedIn(s.adminOnly(s.addUser)))
 	route("POST /settings/account/password", s.signedIn(s.changePassword))
 	route("POST /settings/google/app", s.signedIn(s.adminOnly(s.saveGoogleApp)))

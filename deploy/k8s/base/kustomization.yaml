@@ -1,5 +1,5 @@
 # The deployable app, with a placeholder hostname and no LAN addresses.
-# Point an overlay at this directory to set your own (deploy/README.md):
+# Point an overlay at this directory to set your own (README.md, Kubernetes):
 #   kubectl kustomize deploy/k8s/base
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -8,4 +8,5 @@ resources:
   - storage.yaml
   - network-policies.yaml
   - app.yaml
+  - backup.yaml
   - ingress.yaml

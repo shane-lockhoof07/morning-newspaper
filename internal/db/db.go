@@ -93,6 +93,11 @@ func Migrations() ([]Migration, error) {
 // Migrate applies every pending migration. Each runs in its own transaction
 // together with its schema_migrations row, so a failure leaves the database at
 // the previous version rather than half-changed.
+//
+// A database from a newer build is left as it is, and this build runs on it:
+// that is how a failed update goes back to the version before. So a migration
+// must leave the previous release working: add first, and remove or rename in
+// a later release. .github/older-version.sh checks it before every release.
 func Migrate(ctx context.Context, conn *sql.DB) (applied []string, err error) {
 	return MigrateTo(ctx, conn, 0)
 }
@@ -114,9 +119,6 @@ func MigrateTo(ctx context.Context, conn *sql.DB, target int) ([]string, error) 
 	current, err := Version(ctx, conn)
 	if err != nil {
 		return nil, err
-	}
-	if current > len(ms) {
-		return nil, fmt.Errorf("database is at version %d but this build only knows %d migrations; refusing to run an older build", current, len(ms))
 	}
 	var applied []string
 	for _, m := range ms {
@@ -174,6 +176,16 @@ func apply(ctx context.Context, pool *sql.DB, m Migration) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// Newer reports whether a newer build has changed the database since.
+func Newer(ctx context.Context, conn *sql.DB) (bool, error) {
+	ms, err := Migrations()
+	if err != nil {
+		return false, err
+	}
+	v, err := Version(ctx, conn)
+	return v > len(ms), err
 }
 
 // Version is the highest applied migration, 0 for a new database.

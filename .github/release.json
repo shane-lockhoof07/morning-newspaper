@@ -1,0 +1,7 @@
+{
+  "images": [
+    { "name": "morning-newspaper", "context": ".", "check": ["version"] }
+  ],
+  "manual_steps": ["deploy/k8s/base", "deploy/k8s/secrets.example.yaml"],
+  "schema": ["internal/db/migrations"]
+}

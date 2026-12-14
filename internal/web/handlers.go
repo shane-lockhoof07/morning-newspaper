@@ -126,7 +126,7 @@ type tab struct{ ID, Label string }
 func (s *Server) tabs(u *store.User) []tab {
 	t := []tab{{"interests", "Interests"}, {"sources", "Sources"}, {"preferences", "Preferences"}, {"google", "Google"}}
 	if u.IsAdmin {
-		t = append(t, tab{"ai", "AI"}, tab{"users", "Users"})
+		t = append(t, tab{"ai", "AI"}, tab{"users", "Users"}, tab{"updates", "Updates"})
 	}
 	return append(t, tab{"account", "Account"})
 }
@@ -146,6 +146,9 @@ type settingsData struct {
 	LocalStatus string   // plain-words result of checking it
 	LocalOK     bool
 	Form        map[string]string // values to put back after an error
+
+	Update  *updateView
+	Version string
 
 	Interests []interestRow
 	Sections  []sectionRow
@@ -199,7 +202,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID string, status int, errMsg string, form map[string]string) {
 	ctx := r.Context()
 	u := userFrom(ctx)
-	d := settingsData{Tab: tabID, Tabs: s.tabs(u), Form: form}
+	d := settingsData{Version: s.Version, Tab: tabID, Tabs: s.tabs(u), Form: form}
 	known := false
 	for _, t := range d.Tabs {
 		known = known || t.ID == tabID
@@ -209,6 +212,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 		return
 	}
 	var err error
+	refresh := 0
 	switch tabID {
 	case "interests":
 		err = s.loadInterests(ctx, u, &d)
@@ -267,6 +271,9 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 			}
 			cancel()
 		}
+	case "updates":
+		d.Update = s.updateView(ctx)
+		refresh = d.Update.Refresh
 	case "users":
 		d.Users, err = s.Store.ListUsers(ctx)
 	case "google":
@@ -294,7 +301,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, "settings", status, view{Title: "Settings", Error: errMsg,
+	s.render(w, r, "settings", status, view{Title: "Settings", Error: errMsg, Refresh: refresh,
 		Notice: notices[r.URL.Query().Get("saved")], Data: d})
 }
 

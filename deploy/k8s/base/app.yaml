@@ -37,8 +37,8 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: paper
-          image: localhost:32000/paper:latest
-          imagePullPolicy: Always
+          # :latest is filled in by deploy/k8s-update.sh with the version to run.
+          image: ghcr.io/shane-lockhoof07/morning-newspaper:latest
           args: ["serve"]
           ports:
             - { name: http, containerPort: 8080 }
@@ -46,6 +46,10 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
+          # PAPER_UPDATER_URL and PAPER_UPDATER_TOKEN, for the Update button
+          # (github.com/shane-lockhoof07/updater). Optional.
+          envFrom:
+            - secretRef: { name: paper-updater, optional: true }
           env:
             - { name: PAPER_ADDR, value: ":8080" }
             - { name: PAPER_DB, value: /var/lib/paper/paper.db }

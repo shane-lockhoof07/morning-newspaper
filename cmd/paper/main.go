@@ -10,7 +10,11 @@
 //	paper create-user --username alice [--display-name Alice] [--admin]
 //	                           add a user from the terminal (the browser setup page
 //	                           creates the first one on a new server)
+//	paper snapshot --dir /backup
+//	                           copy the database there while the app runs (what the
+//	                           nightly backup does)
 //	paper new-master-key       print a key for PAPER_MASTER_KEYS
+//	paper version              print the version
 //
 // Settings (environment):
 //
@@ -24,6 +28,11 @@
 //	OUTBOUND_ALLOW_HOSTS  private hosts the server may call (e.g. your Ollama PC)
 //	PAPER_MODELHUB_URL    optional model-hub server that AI jobs are reported to
 //	PAPER_MODELHUB_TOKEN  its app token (model-hub client-add <app> --role app)
+//	PAPER_UPDATER_URL     optional app-updater server: the Update button in Settings
+//	PAPER_UPDATER_TOKEN   this app's token for it
+//	PAPER_UPDATE_COMMAND  shown when an update has to be done by hand; {version} is
+//	                      filled in
+//	BACKUP_TAG            names a snapshot made before an update ("pre-v1.2.0")
 package main
 
 import (
@@ -45,6 +54,7 @@ import (
 	"golang.org/x/term"
 
 	"ai-newspaper/internal/auth"
+	"ai-newspaper/internal/backup"
 	"ai-newspaper/internal/collect"
 	"ai-newspaper/internal/crypto"
 	"ai-newspaper/internal/db"
@@ -53,8 +63,12 @@ import (
 	"ai-newspaper/internal/nightly"
 	"ai-newspaper/internal/notify"
 	"ai-newspaper/internal/store"
+	"ai-newspaper/internal/updater"
 	"ai-newspaper/internal/web"
 )
+
+// version is set when a release is built (-ldflags "-X main.version=v1.2.3").
+var version = "dev"
 
 // hub is the model-hub server AI jobs are reported to; nil when not set up.
 func hub(log *slog.Logger) *modelhub.Hub {
@@ -88,10 +102,14 @@ func main() {
 		err = nightlyOnce(log)
 	case "create-user":
 		err = createUser(log, args)
+	case "snapshot":
+		err = snapshot(log, args)
+	case "version":
+		fmt.Println(version)
 	case "new-master-key":
 		fmt.Println("1:" + crypto.NewKey())
 	default:
-		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, new-master-key)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, new-master-key, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -116,12 +134,37 @@ func openDB(log *slog.Logger) (*store.Store, error) {
 		conn.Close()
 		return nil, err
 	}
+	if newer, err := db.Newer(context.Background(), conn); err != nil {
+		conn.Close()
+		return nil, err
+	} else if newer {
+		log.Warn("a newer version has changed this database; running on it as it is", "version", version)
+	}
 	keys, err := crypto.Parse(os.Getenv("PAPER_MASTER_KEYS"))
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("PAPER_MASTER_KEYS: %w", err)
 	}
 	return &store.Store{DB: conn, Keys: keys}, nil
+}
+
+// snapshot copies the database into a directory. It never migrates: before an
+// update it must save what is there.
+func snapshot(log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("snapshot", flag.ContinueOnError)
+	dir := fs.String("dir", "", "directory to write to")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *dir == "" {
+		return errors.New("--dir is required")
+	}
+	path, err := backup.Take(context.Background(), env("PAPER_DB", "/var/lib/paper/paper.db"), *dir, os.Getenv("BACKUP_TAG"), time.Now())
+	if err != nil {
+		return err
+	}
+	log.Info("snapshot written", "path", path)
+	return nil
 }
 
 func basePath() (string, error) {
@@ -184,6 +227,10 @@ func serve(log *slog.Logger) error {
 		Sessions: &auth.Sessions{DB: st.DB, IdleTTL: 30 * 24 * time.Hour, AbsoluteTTL: 90 * 24 * time.Hour,
 			Secure: env("PAPER_SECURE_COOKIES", "true") != "false", Path: base + "/"},
 	}
+	srv.Version, srv.UpdateCommand = version, os.Getenv("PAPER_UPDATE_COMMAND")
+	if u, t := os.Getenv("PAPER_UPDATER_URL"), os.Getenv("PAPER_UPDATER_TOKEN"); u != "" && t != "" && !demo {
+		srv.Updater = updater.New(u, t)
+	}
 	h, err := srv.Handler()
 	if err != nil {
 		return err
@@ -205,7 +252,7 @@ func serve(log *slog.Logger) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("listening", "addr", hs.Addr, "base", base+"/", "demo", demo)
+	log.Info("listening", "version", version, "addr", hs.Addr, "base", base+"/", "demo", demo)
 	select {
 	case err := <-errc:
 		return err

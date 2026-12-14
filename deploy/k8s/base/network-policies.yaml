@@ -5,7 +5,7 @@
 #            optional cloud model): never the cluster, the LAN or a VPN range
 #
 # Your own AI model is on the LAN, so it needs its own egress rule in an
-# overlay (deploy/README.md).
+# overlay. The backup job talks to nobody.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
