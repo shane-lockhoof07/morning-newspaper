@@ -126,6 +126,11 @@ func (g *Google) calendar(ctx context.Context, app *google.App, access string, s
 		if e.Location != "" {
 			data["location"] = e.Location
 		}
+		if e.Owner != "" {
+			data["owner"] = e.Owner
+		} else if e.Shared {
+			data["shared"] = true
+		}
 		out = append(out, store.Item{ExternalID: e.ID + "@" + e.Start.UTC().Format(time.RFC3339), URL: safeLink(e.Link),
 			Title: e.Title, Body: Text(e.Notes), Data: data, PublishedAt: e.Start})
 	}

@@ -42,7 +42,7 @@ func calendarSection(items []store.DigestItem, now time.Time) (store.SectionInpu
 		m     map[string]any
 	}
 	days := [2][]ev{}
-	seen := map[string]bool{}
+	seen := map[string]map[string]any{}
 	for _, it := range items {
 		if it.SourceKind != "google_calendar" || !it.FetchedAt.Equal(latest[it.SourceID]) {
 			continue
@@ -60,11 +60,22 @@ func calendarSection(items []store.DigestItem, now time.Time) (store.SectionInpu
 				continue
 			}
 			key := it.Title + "|" + start.String() + "|" + string(rune('0'+d))
-			if seen[key] {
-				continue // the same event on two calendars
+			owner, shared := str(it.Data["owner"]), it.Data["shared"] == true
+			if prev := seen[key]; prev != nil {
+				// The same event on two calendars: if one is the reader's, it's theirs.
+				if owner == "" && !shared {
+					delete(prev, "owner")
+					delete(prev, "shared")
+				}
+				continue
 			}
-			seen[key] = true
 			m := map[string]any{"title": it.Title, "calendar": str(it.Data["calendar"]), "item": it.ID}
+			seen[key] = m
+			if owner != "" {
+				m["owner"] = owner
+			} else if shared {
+				m["shared"] = true
+			}
 			if loc := str(it.Data["location"]); loc != "" {
 				m["location"] = loc
 			}

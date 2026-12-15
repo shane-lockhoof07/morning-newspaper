@@ -672,6 +672,11 @@ func (w *writer) briefingPrompt(ed *store.Edition, withPrivate bool) (prompt str
 					if l := str(ev["location"]); l != "" {
 						fmt.Fprintf(&p, " (at %s)", l)
 					}
+					if o := str(ev["owner"]); o != "" {
+						fmt.Fprintf(&p, " [%s's event, not the reader's]", o)
+					} else if ev["shared"] == true {
+						fmt.Fprintf(&p, " [on the shared %q calendar, not the reader's own]", str(ev["calendar"]))
+					}
 				}
 				p.WriteString("\n")
 			}
@@ -715,7 +720,8 @@ Write "body": one paragraph of 4 to 7 sentences, in this order:
 1. The day's weather at home in one sentence, with the high or low. Mention another place only if its
    weather is unusual.
 2. What is on the calendar or in the mail that has a date or needs an answer, with its day and time
-   as given. Call the reader "you" here and nowhere else. If nothing does, skip this.
+   as given. Call the reader "you" here and nowhere else. An event marked as someone else's is theirs,
+   not the reader's: write "Sam has the dentist", never "you have". If nothing does, skip this.
 3. The two or three strongest news stories, each told in a sentence or two by its most telling fact.
 No greeting, no sign-off, no lists, and no mention of "the reader", articles, sections or interests.`)
 	return p.String(), hasPrivate, found

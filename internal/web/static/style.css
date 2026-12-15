@@ -168,6 +168,7 @@ ul.events > li:last-child, ul.mails li:last-child { border-bottom: 0; }
 .ev-time { font: 13.5px/1.5 var(--sans); color: var(--muted); }
 .ev-title a, .mail-subject a { color: var(--ink); text-decoration: none; }
 .ev-title a:hover, .mail-subject a:hover { text-decoration: underline; }
+.ev-who { font: 11.5px var(--sans); color: var(--muted); border: 1px solid var(--rule); border-radius: 3px; padding: 0 .3rem; margin-left: .3rem; white-space: nowrap; }
 .ev-where { grid-column: 2; font: 13px var(--sans); color: var(--muted); }
 ul.mails li { display: flex; flex-direction: column; padding: .55rem 0; border-bottom: 1px solid var(--rule); }
 .mail-from { font: 12.5px var(--sans); color: var(--muted); }

@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +24,18 @@ type Event struct {
 	End      time.Time
 	AllDay   bool
 	Link     string
+	// Whose event it is when it isn't the reader's: an event on a calendar
+	// someone shared, that the reader didn't make and isn't invited to.
+	// Owner is that person's first name when it can be told; otherwise
+	// Shared is true and only the calendar's name is known.
+	Owner  string
+	Shared bool
+}
+
+type person struct {
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName"`
+	Self        bool   `json:"self"`
 }
 
 type calEvent struct {
@@ -40,10 +53,64 @@ type calEvent struct {
 		Date     string `json:"date"`
 		DateTime string `json:"dateTime"`
 	} `json:"end"`
+	Creator   person `json:"creator"`
+	Organizer person `json:"organizer"`
 	Attendees []struct {
 		Self           bool   `json:"self"`
 		ResponseStatus string `json:"responseStatus"`
 	} `json:"attendees"`
+}
+
+// mine reports whether an event on a calendar that isn't the reader's own
+// is still theirs: they made it, organize it, or are invited to it.
+func (e calEvent) mine() bool {
+	if e.Creator.Self || e.Organizer.Self {
+		return true
+	}
+	for _, at := range e.Attendees {
+		if at.Self {
+			return true
+		}
+	}
+	return false
+}
+
+var rePossessive = regexp.MustCompile(`^\s*(\p{L}[\p{L}-]*)['’]s?(\s|$)`)
+
+// whose names the person an event on someone else's calendar belongs to: the
+// calendar's own name if it says ("Keara's Schedule"), then the event's
+// creator, then a calendar named by its owner's address. "" when unknown.
+func whose(calName string, e calEvent) string {
+	if m := rePossessive.FindStringSubmatch(calName); m != nil {
+		return m[1]
+	}
+	// A person, not a calendar: a shared calendar organizes its own events
+	// under its name ("Family") and a group.calendar.google.com address.
+	for _, p := range []person{e.Creator, e.Organizer} {
+		if p.Email == "" || calendarAddress(p.Email) {
+			continue
+		}
+		if m := rePossessive.FindStringSubmatch(p.DisplayName); m != nil {
+			return m[1]
+		}
+		if f := strings.Fields(p.DisplayName); len(f) > 0 && !strings.Contains(f[0], "@") {
+			return f[0]
+		}
+	}
+	for _, s := range []string{calName, e.Creator.Email} {
+		if at := strings.IndexByte(s, '@'); at > 0 && !calendarAddress(s) {
+			local := strings.FieldsFunc(s[:at], func(r rune) bool { return r == '.' || r == '_' || r == '-' || r == '+' })
+			if len(local) > 0 && !strings.ContainsAny(local[0], "0123456789") {
+				r := []rune(local[0])
+				return strings.ToUpper(string(r[0])) + string(r[1:])
+			}
+		}
+	}
+	return ""
+}
+
+func calendarAddress(email string) bool {
+	return strings.HasSuffix(strings.ToLower(email), ".calendar.google.com")
 }
 
 // Events lists the events between from and to on every calendar the reader
@@ -95,6 +162,11 @@ func (a *App) Events(ctx context.Context, access string, from, to time.Time, loc
 			}
 			ev := Event{ID: c.ID + "/" + e.ID, Calendar: name, Title: strings.TrimSpace(e.Summary), Location: e.Location,
 				Notes: e.Desc, Link: e.HTMLLink}
+			if !c.Primary && !e.mine() {
+				if ev.Owner = whose(name, e); ev.Owner == "" {
+					ev.Shared = true
+				}
+			}
 			if ev.Title == "" {
 				ev.Title = "(No title)"
 			}

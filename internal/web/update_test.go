@@ -38,8 +38,12 @@ func TestUpdates(t *testing.T) {
 	const available = `"app":"ai-newspaper","current":"v1.0.0","latest":"v1.1.0","update_available":true,"release_url":"https://github.com/x/y"`
 	e := newEnv(t)
 	ctx := context.Background()
-	for name, admin := range map[string]bool{"alice": true, "bob": false} {
-		if _, err := e.st.CreateUser(ctx, name, "", pw, admin); err != nil {
+	// In this order: the first user is always made an admin.
+	for _, u := range []struct {
+		name  string
+		admin bool
+	}{{"alice", true}, {"bob", false}} {
+		if _, err := e.st.CreateUser(ctx, u.name, "", pw, u.admin); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -113,6 +113,7 @@ func (f *fakeGoogle) handler(t *testing.T) http.Handler {
 			{"id": "alice@example.com", "summary": "alice@example.com", "primary": true, "selected": true},
 			{"id": "family", "summary": "Family", "selected": true},
 			{"id": "unticked", "summary": "Sports", "selected": false},
+			{"id": "keara", "summary": "Keara's Schedule", "selected": true},
 		}})
 	}))
 	mux.HandleFunc("GET /cal/calendars/{id}/events", auth(func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +128,15 @@ func (f *fakeGoogle) handler(t *testing.T) http.Handler {
 		case "family":
 			reply(w, map[string]any{"items": []map[string]any{
 				{"id": "f1", "summary": "School trip", "start": map[string]string{"date": date(1)}, "end": map[string]string{"date": date(2)}},
+			}})
+		case "keara":
+			reply(w, map[string]any{"items": []map[string]any{
+				{"id": "k1", "summary": "Excision Surgery Day!", "creator": map[string]any{"email": "keara@example.com"},
+					"organizer": map[string]any{"email": "keara", "displayName": "Keara's Schedule"},
+					"start":     map[string]string{"date": date(0)}, "end": map[string]string{"date": date(1)}},
+				{"id": "k2", "summary": "Date night", "creator": map[string]any{"email": "keara@example.com"},
+					"attendees": []map[string]any{{"email": "alice@example.com", "self": true, "responseStatus": "accepted"}},
+					"start":     map[string]string{"dateTime": day(0, 19)}, "end": map[string]string{"dateTime": day(0, 21)}},
 			}})
 		default:
 			t.Errorf("read a calendar that isn't shown: %s", r.PathValue("id"))
@@ -225,6 +235,14 @@ func TestGoogleConnectCollectAndDisconnect(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("paper lacks %q", want)
 		}
+	}
+	// Keara's event on her shared calendar is marked as hers; one she
+	// invited the reader to is the reader's.
+	if !strings.Contains(body, `Excision Surgery Day! <span class="ev-who">Keara</span>`) {
+		t.Error("Keara's event isn't marked as hers")
+	}
+	if !strings.Contains(body, "Date night") || strings.Contains(body, `Date night <span class="ev-who">`) {
+		t.Error("an event the reader is invited to is marked as someone else's")
 	}
 	for _, unwanted := range []string{"Declined meeting", "Cancelled", "old stuff"} {
 		if strings.Contains(body, unwanted) {

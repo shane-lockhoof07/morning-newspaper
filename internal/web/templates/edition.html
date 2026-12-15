@@ -81,7 +81,7 @@
     {{with index . "events"}}
     <ul class="events">
       {{range .}}<li><span class="ev-time">{{index . "time"}}</span>
-        <span class="ev-title">{{with index . "url"}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">{{end}}{{index . "title"}}{{with index . "url"}}</a>{{end}}</span>
+        <span class="ev-title">{{with index . "url"}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">{{end}}{{index . "title"}}{{with index . "url"}}</a>{{end}}{{with index . "owner"}} <span class="ev-who">{{.}}</span>{{end}}</span>
         {{with index . "location"}}<span class="ev-where">{{.}}</span>{{end}}</li>{{end}}
     </ul>
     {{else}}<p class="hint">Nothing on the calendar.</p>{{end}}
