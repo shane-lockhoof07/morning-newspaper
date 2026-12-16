@@ -258,6 +258,22 @@
     </fieldset>
     <button>Save preferences</button>
   </form>
+
+  <h2>Pictures for the e-reader</h2>
+  <p class="hint">Your own header and cover for the e-reader page and the e-book. They're turned grey and sized for
+    e-readers. A JPEG, PNG or GIF, under 12 MB.</p>
+  {{range pictureKinds}}{{$kind := .Kind}}{{$label := .Label}}
+  <h3>{{$label}}</h3>
+  <p class="hint">{{if eq $kind "masthead"}}Across the top of the page, in place of the paper's name, so use one with
+    the name in it. Wide works best, about three times as wide as tall.{{else}}The first thing on the e-reader page,
+    and the e-book's cover in your e-reader's library. Tall works best, about 2:3.{{end}}</p>
+  {{with index $d.Pictures $kind}}<p><img class="picture-preview" src="{{.}}" alt="Your {{$label}}"></p>{{end}}
+  <form method="post" action="{{$b}}/settings/pictures/{{$kind}}" enctype="multipart/form-data" class="inline">
+    <input type="file" name="picture" accept="image/jpeg,image/png,image/gif" required>
+    <button>{{if index $d.Pictures $kind}}Replace{{else}}Upload{{end}}</button></form>
+  {{if index $d.Pictures $kind}}<form method="post" action="{{$b}}/settings/pictures/{{$kind}}/delete" class="inline"><button class="secondary">Remove</button></form>{{end}}
+  {{end}}
+
   {{if $d.CanNotify}}
   <h2>Tell me when it's ready</h2>
   <p class="hint">Get "Your paper has been delivered!" on your phone; tap it to open the paper. Install the free

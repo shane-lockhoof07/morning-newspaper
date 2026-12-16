@@ -10,7 +10,8 @@
 <link rel="stylesheet" href="{{.Base}}/static/eink.css">
 </head>
 <body>
-<header><div class="name">The Morning Edition</div><div class="date">{{.Date}}</div>
+{{with .Cover}}<div class="cover"><img src="{{.}}" alt=""></div>{{end}}
+<header>{{with .Masthead}}<img class="masthead" src="{{.}}" alt="The Morning Edition">{{else}}<div class="name">The Morning Edition</div>{{end}}<div class="date">{{.Date}}</div>
   <nav><a href="{{.EpubURL}}">Download as an e-book</a>{{with .FullURL}} · <a href="{{.}}">Full version</a>{{end}}</nav></header>
 {{if not .Chapters}}<p>Nothing to print today.</p>{{end}}
 {{range .Chapters}}

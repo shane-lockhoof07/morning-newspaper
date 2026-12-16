@@ -172,6 +172,8 @@ type settingsData struct {
 	PlaceError  string
 	PlaceSearch bool // the search is available
 
+	Pictures map[string]string // the reader's pictures' addresses, by kind
+
 	ReaderLink  *store.ReaderLink
 	ReaderToken string // a link's secret, shown only when it was just made
 }
@@ -197,6 +199,7 @@ var notices = map[string]string{
 	"shown":        "Their mail can appear in your paper again.",
 	"disconnected": "Google is disconnected, and the calendar and mail it had collected are deleted.",
 	"reader-off":   "The e-reader link is turned off. It no longer opens your paper.",
+	"picture":      "Picture saved. It's on the e-reader page and in the e-book now.",
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +249,11 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 		}
 	case "preferences":
 		d.Prefs, err = s.Store.Prefs(ctx, u.ID)
+		if err == nil {
+			var times map[string]time.Time
+			times, err = s.Store.PictureTimes(ctx, u.ID)
+			d.Pictures = pictureURLs(s.Base, times)
+		}
 		if err == nil {
 			d.Notify, err = s.Store.Notify(ctx, u.ID)
 			d.CanNotify = s.Notifier != nil

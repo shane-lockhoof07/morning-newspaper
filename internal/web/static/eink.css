@@ -2,7 +2,7 @@
    on pale grey paper, a masthead between rules, section labels in small
    capitals, grey pictures. No colour, no scripts. Plain CSS 2 and a few
    CSS 3 selectors, for e-readers' old browsers (a 2011 Nook's included). */
-html { background: #f2f1ed; color: #111; }
+html { background: #f0f0f0; color: #111; } /* the reader's pictures' white is made this grey (pictures.go) */
 body { font: 20px/1.45 Georgia, "Droid Serif", "Times New Roman", serif; margin: 0 auto; max-width: 34em; padding: 0 4% 2em; }
 a { color: #111; }
 
@@ -12,6 +12,11 @@ header .name { font-size: 2em; font-weight: bold; line-height: 1.1; letter-spaci
 header .date { border-top: 3px solid #111; border-bottom: 1px solid #111; margin: .45em 0 0; padding: .25em 0;
   font-size: .72em; text-transform: uppercase; letter-spacing: .12em; }
 header nav { font-size: .72em; margin: .4em 0 0; }
+header .masthead { display: block; width: 100%; height: auto; }
+
+/* The reader's cover: the first screen, before the masthead */
+.cover { margin: .8em 0 1.2em; }
+.cover img { display: block; width: 100%; height: auto; }
 
 /* Sections, labelled in small capitals between rules */
 section { margin: 1.6em 0 0; }

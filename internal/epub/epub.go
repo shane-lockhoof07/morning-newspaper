@@ -45,6 +45,9 @@ type Book struct {
 	Author   string
 	Date     time.Time
 	Chapters []Chapter
+	// Cover is a JPEG for the book's cover, or nil for none. It is the
+	// library's picture of the book and its first page.
+	Cover []byte
 }
 
 // Escape makes text safe inside XHTML.
@@ -79,6 +82,15 @@ func (b Book) Write() ([]byte, error) {
 	for i, c := range b.Chapters {
 		files = append(files, struct{ name, body string }{"OEBPS/" + b.file(i), page(c.Title, c.Body)})
 	}
+	if b.Cover != nil {
+		files = append(files, struct{ name, body string }{"OEBPS/cover.xhtml", `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head><meta charset="UTF-8"/><title>Cover</title>
+<style type="text/css">body { margin: 0; padding: 0; text-align: center; } img { max-width: 100%; max-height: 100%; }</style></head>
+<body epub:type="cover"><img src="cover.jpg" alt="` + Escape(b.Title) + `"/></body></html>`},
+			struct{ name, body string }{"OEBPS/cover.jpg", string(b.Cover)})
+	}
 	for _, f := range files {
 		w, err := z.Create(f.name)
 		if err != nil {
@@ -105,7 +117,15 @@ func page(title, body string) string {
 }
 
 func (b Book) opf() string {
-	var man, spine strings.Builder
+	var man, spine, meta, guide strings.Builder
+	if b.Cover != nil {
+		// cover-image for EPUB 3; the meta and the guide for EPUB 2 readers.
+		man.WriteString(`<item id="cover-image" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>` + "\n")
+		man.WriteString(`<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>` + "\n")
+		spine.WriteString(`<itemref idref="cover"/>` + "\n")
+		meta.WriteString(`<meta name="cover" content="cover-image"/>` + "\n")
+		guide.WriteString(`<guide><reference type="cover" title="Cover" href="cover.xhtml"/></guide>` + "\n")
+	}
 	for i := range b.Chapters {
 		fmt.Fprintf(&man, `<item id="c%d" href="%s" media-type="application/xhtml+xml"/>`+"\n", i+1, b.file(i))
 		fmt.Fprintf(&spine, `<itemref idref="c%d"/>`+"\n", i+1)
@@ -119,7 +139,7 @@ func (b Book) opf() string {
 <dc:language>en</dc:language>
 <dc:date>` + b.Date.Format("2006-01-02") + `</dc:date>
 <meta property="dcterms:modified">` + time.Now().UTC().Format("2006-01-02T15:04:05Z") + `</meta>
-</metadata>
+` + meta.String() + `</metadata>
 <manifest>
 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
 <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
@@ -127,7 +147,7 @@ func (b Book) opf() string {
 ` + man.String() + `</manifest>
 <spine toc="ncx">
 ` + spine.String() + `</spine>
-</package>`
+` + guide.String() + `</package>`
 }
 
 func (b Book) nav() string {
