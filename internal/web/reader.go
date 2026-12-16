@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -289,15 +290,22 @@ func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	// lead to the rest of the paper too.
 	epubURL, fullURL := s.Base+"/editions/"+e.Date+"/epub", s.Base+"/"
 	img := func(id int64) string { return fmt.Sprintf("%s/img/%d/bw", s.Base, id) }
+	prefix := s.Base
 	if token, ok := r.Context().Value(readerTokenKey{}).(string); ok {
 		epubURL, fullURL = s.Base+"/r/"+token+"/editions/"+e.Date+"/epub", ""
 		img = func(id int64) string { return fmt.Sprintf("%s/r/%s/img/%d", s.Base, token, id) }
+		prefix = s.Base + "/r/" + token
 	}
+	times, err := s.Store.PictureTimes(r.Context(), userFrom(r.Context()).ID)
+	if err != nil {
+		s.Log.Error("load pictures", "err", err)
+	}
+	pics := pictureURLs(prefix, times)
 	if s.ImageClient == nil {
 		img = nil
 	}
 	if err := s.pages["eink"].ExecuteTemplate(w, "eink", map[string]any{"Base": s.Base, "Date": d.Format("Monday, January 2, 2006"),
-		"EpubURL": epubURL, "FullURL": fullURL, "Chapters": chapters(e, loc, s.storyTexts(r, e), false, img)}); err != nil {
+		"EpubURL": epubURL, "FullURL": fullURL, "Masthead": pics["masthead"], "Cover": pics["cover"], "Chapters": chapters(e, loc, s.storyTexts(r, e), false, img)}); err != nil {
 		s.Log.Error("render eink", "err", err)
 	}
 }
@@ -312,6 +320,11 @@ func (s *Server) epubDownload(w http.ResponseWriter, r *http.Request) {
 	d, _ := time.Parse("2006-01-02", e.Date)
 	book := epub.Book{ID: "urn:morning-edition:" + u.ID + ":" + e.Date, Title: "The Morning Edition, " + d.Format("January 2, 2006"),
 		Author: "The Morning Edition", Date: d}
+	if cover, _, err := s.Store.Picture(r.Context(), u.ID, "cover"); err == nil {
+		book.Cover = cover
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.Log.Error("load cover", "err", err)
+	}
 	for _, c := range chapters(e, loc, s.storyTexts(r, e), true, nil) {
 		book.Chapters = append(book.Chapters, epub.Chapter{Title: c.Title, Body: string(c.Body), File: c.File, Parts: c.Parts})
 	}

@@ -92,7 +92,7 @@ func (s *Server) articleImageBW(w http.ResponseWriter, r *http.Request) {
 		s.noPicture(w, r)
 		return
 	}
-	out, err := grayJPEG(body, bwWidth)
+	out, err := grayJPEG(body, bwWidth, 255)
 	if err != nil {
 		s.Log.Debug("black-and-white picture", "article", pathID(r), "err", err)
 		s.noPicture(w, r)
@@ -108,8 +108,10 @@ func (s *Server) noPicture(w http.ResponseWriter, _ *http.Request) {
 }
 
 // grayJPEG decodes a picture and returns it in shades of grey, scaled down
-// to at most maxWidth wide by averaging (never up), as a JPEG.
-func grayJPEG(data []byte, maxWidth int) ([]byte, error) {
+// to at most maxWidth wide by averaging (never up), as a JPEG. paper is the
+// grey its white becomes (255 keeps white), so a picture without a frame
+// can sit on the page's own paper colour.
+func grayJPEG(data []byte, maxWidth int, paper uint8) ([]byte, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ func grayJPEG(data []byte, maxWidth int) ([]byte, error) {
 	dst := image.NewGray(image.Rect(0, 0, dw, dh))
 	for i := range sum {
 		if cnt[i] > 0 {
-			dst.Pix[i] = uint8(sum[i] / cnt[i])
+			dst.Pix[i] = uint8(sum[i] / cnt[i] * uint32(paper) / 255)
 		}
 	}
 	var out bytes.Buffer

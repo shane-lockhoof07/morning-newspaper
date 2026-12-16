@@ -86,6 +86,9 @@ func (s *Server) Handler() (http.Handler, error) {
 		"sectionTitle": sectionTitle,
 		"regions":      regions,
 		"dayLabel":     dayLabel,
+		"pictureKinds": func() []struct{ Kind, Label string } {
+			return []struct{ Kind, Label string }{{"masthead", "Header"}, {"cover", "Cover"}}
+		},
 	}
 	s.pages = map[string]*template.Template{}
 	for _, name := range []string{"setup", "login", "home", "settings", "edition", "editions"} {
@@ -133,12 +136,16 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("GET /r/{token}/{$}", s.readerLinked(s.einkPage))
 	route("GET /r/{token}/editions/{date}/epub", s.readerLinked(s.epubDownload))
 	route("GET /r/{token}/img/{id}", s.readerLinked(s.articleImageBW))
+	route("GET /r/{token}/pictures/{kind}", s.readerLinked(s.servePicture))
 	route("POST /articles/{id}/rate", s.signedIn(s.rate))
 	route("POST /articles/{id}/hide-sender", s.signedIn(s.hideSender))
 	route("POST /settings/google/mail", s.signedIn(s.saveMailNote))
 	route("POST /settings/google/show", s.signedIn(s.showSender))
 	route("GET /img/{id}", s.signedIn(s.articleImage))
 	route("GET /img/{id}/bw", s.signedIn(s.articleImageBW))
+	route("GET /pictures/{kind}", s.signedIn(s.servePicture))
+	route("POST /settings/pictures/{kind}", s.signedIn(s.uploadPicture))
+	route("POST /settings/pictures/{kind}/delete", s.signedIn(s.deletePicture))
 	route("GET /settings/{$}", s.signedIn(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.Base+"/settings/interests", http.StatusSeeOther)
 	}))
@@ -189,7 +196,11 @@ func (s *Server) headers(next http.Handler) http.Handler {
 			h.Set("Cache-Control", "no-store")
 		}
 		if r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			limit := int64(64 << 10)
+			if strings.HasPrefix(r.URL.Path, s.Base+"/settings/pictures/") {
+				limit = maxUpload + 1<<20 // a picture, and the form around it
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

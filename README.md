@@ -20,7 +20,8 @@ there's nothing more to scroll.
   JavaScript. Both carry the whole text of every story the paper could read, linked from its
   summary, so you can read them where the publisher's site won't open (an old e-reader's
   browser, or no internet). The e-reader page is set like a printed paper, with a picture in
-  grey for each news section.
+  grey for each news section. In *Settings › Preferences* you can give it your own header and
+  cover picture; the cover is the e-book's cover too.
 
 ## What goes into the paper
 

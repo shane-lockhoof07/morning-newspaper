@@ -31,7 +31,7 @@ func testPNG(t *testing.T, w, h int) []byte {
 }
 
 func TestGrayJPEG(t *testing.T) {
-	out, err := grayJPEG(testPNG(t, 1200, 800), 600)
+	out, err := grayJPEG(testPNG(t, 1200, 800), 600, 255)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +51,11 @@ func TestGrayJPEG(t *testing.T) {
 		t.Errorf("red came out %d (want about 76), transparent %d (want white)", red, clear)
 	}
 	// A small picture isn't blown up.
-	out, _ = grayJPEG(testPNG(t, 200, 100), 600)
+	out, _ = grayJPEG(testPNG(t, 200, 100), 600, 255)
 	if img, _ := jpeg.Decode(bytes.NewReader(out)); img == nil || img.Bounds().Dx() != 200 {
 		t.Error("a small picture was resized")
 	}
-	if _, err := grayJPEG([]byte("not a picture"), 600); err == nil {
+	if _, err := grayJPEG([]byte("not a picture"), 600, 255); err == nil {
 		t.Error("garbage decoded")
 	}
 }
