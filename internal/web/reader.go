@@ -40,8 +40,10 @@ type fullStory struct {
 // whose page was read (texts, by article id) is printed whole in a last
 // chapter, linked both ways from its summary: an old e-reader's browser
 // often can't open the publisher's site. inBook makes the links point
-// between the book's files; otherwise they point within one page.
-func chapters(e *store.Edition, loc *time.Location, texts map[int64]string, inBook bool) []chapter {
+// between the book's files; otherwise they point within one page. img
+// gives the address of an article's black-and-white picture; with it, each
+// news section shows its first story that has one. nil shows none.
+func chapters(e *store.Edition, loc *time.Location, texts map[int64]string, inBook bool, img func(articleID int64) string) []chapter {
 	link := func(chapter int, file, anchor string) string {
 		if !inBook {
 			return "#" + anchor
@@ -162,6 +164,7 @@ func chapters(e *store.Edition, loc *time.Location, texts map[int64]string, inBo
 					fmt.Fprintf(&b, "<p class=\"intro\">%s</p>\n", esc(i))
 				}
 			}
+			pictured := false
 			for i, a := range s.Articles {
 				if i > 0 {
 					b.WriteString("<hr/>\n")
@@ -171,6 +174,10 @@ func chapters(e *store.Edition, loc *time.Location, texts map[int64]string, inBo
 					fmt.Fprintf(&b, " · %s", esc(when(a.PublishedAt, loc, e.Date)))
 				}
 				b.WriteString("</p>\n")
+				if img != nil && !pictured && a.Image != "" {
+					pictured = true
+					fmt.Fprintf(&b, "<p class=\"pic\"><img src=\"%s\" alt=\"\"/></p>\n", esc(img(a.ID)))
+				}
 				if a.Summary != "" {
 					fmt.Fprintf(&b, "<p>%s</p>\n", esc(a.Summary))
 				}
@@ -281,11 +288,16 @@ func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	// Through an e-reader link the page's links keep to it; signed in, they
 	// lead to the rest of the paper too.
 	epubURL, fullURL := s.Base+"/editions/"+e.Date+"/epub", s.Base+"/"
+	img := func(id int64) string { return fmt.Sprintf("%s/img/%d/bw", s.Base, id) }
 	if token, ok := r.Context().Value(readerTokenKey{}).(string); ok {
 		epubURL, fullURL = s.Base+"/r/"+token+"/editions/"+e.Date+"/epub", ""
+		img = func(id int64) string { return fmt.Sprintf("%s/r/%s/img/%d", s.Base, token, id) }
+	}
+	if s.ImageClient == nil {
+		img = nil
 	}
 	if err := s.pages["eink"].ExecuteTemplate(w, "eink", map[string]any{"Base": s.Base, "Date": d.Format("Monday, January 2, 2006"),
-		"EpubURL": epubURL, "FullURL": fullURL, "Chapters": chapters(e, loc, s.storyTexts(r, e), false)}); err != nil {
+		"EpubURL": epubURL, "FullURL": fullURL, "Chapters": chapters(e, loc, s.storyTexts(r, e), false, img)}); err != nil {
 		s.Log.Error("render eink", "err", err)
 	}
 }
@@ -300,7 +312,7 @@ func (s *Server) epubDownload(w http.ResponseWriter, r *http.Request) {
 	d, _ := time.Parse("2006-01-02", e.Date)
 	book := epub.Book{ID: "urn:morning-edition:" + u.ID + ":" + e.Date, Title: "The Morning Edition, " + d.Format("January 2, 2006"),
 		Author: "The Morning Edition", Date: d}
-	for _, c := range chapters(e, loc, s.storyTexts(r, e), true) {
+	for _, c := range chapters(e, loc, s.storyTexts(r, e), true, nil) {
 		book.Chapters = append(book.Chapters, epub.Chapter{Title: c.Title, Body: string(c.Body), File: c.File, Parts: c.Parts})
 	}
 	b, err := book.Write()

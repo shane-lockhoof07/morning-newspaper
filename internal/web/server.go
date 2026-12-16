@@ -132,11 +132,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	// An e-reader's private link: no sign-in, only these two pages.
 	route("GET /r/{token}/{$}", s.readerLinked(s.einkPage))
 	route("GET /r/{token}/editions/{date}/epub", s.readerLinked(s.epubDownload))
+	route("GET /r/{token}/img/{id}", s.readerLinked(s.articleImageBW))
 	route("POST /articles/{id}/rate", s.signedIn(s.rate))
 	route("POST /articles/{id}/hide-sender", s.signedIn(s.hideSender))
 	route("POST /settings/google/mail", s.signedIn(s.saveMailNote))
 	route("POST /settings/google/show", s.signedIn(s.showSender))
 	route("GET /img/{id}", s.signedIn(s.articleImage))
+	route("GET /img/{id}/bw", s.signedIn(s.articleImageBW))
 	route("GET /settings/{$}", s.signedIn(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.Base+"/settings/interests", http.StatusSeeOther)
 	}))

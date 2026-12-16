@@ -19,7 +19,8 @@ there's nothing more to scroll.
   e-reader version and an EPUB download for Kobo, Kindle and e-book apps. It works without
   JavaScript. Both carry the whole text of every story the paper could read, linked from its
   summary, so you can read them where the publisher's site won't open (an old e-reader's
-  browser, or no internet).
+  browser, or no internet). The e-reader page is set like a printed paper, with a picture in
+  grey for each news section.
 
 ## What goes into the paper
 
