@@ -19,12 +19,39 @@ import (
 type chapter struct {
 	Title string
 	Body  template.HTML // built with epub.Escape
+	File  string        // its file in the book: "" for c1, c2… by position
+	Parts []epub.Part
 }
 
 func esc(s string) string { return epub.Escape(s) }
 
-// chapters turns an edition into one chapter per section.
-func chapters(e *store.Edition, loc *time.Location) []chapter {
+// storiesFile is the book's chapter of full stories.
+const storiesFile = "stories"
+
+// fullStory is a story printed whole at the back.
+type fullStory struct {
+	a       store.Article
+	text    string
+	chapter int // index of the chapter it was summarised in
+	section string
+}
+
+// chapters turns an edition into one chapter per section. A news story
+// whose page was read (texts, by article id) is printed whole in a last
+// chapter, linked both ways from its summary: an old e-reader's browser
+// often can't open the publisher's site. inBook makes the links point
+// between the book's files; otherwise they point within one page.
+func chapters(e *store.Edition, loc *time.Location, texts map[int64]string, inBook bool) []chapter {
+	link := func(chapter int, file, anchor string) string {
+		if !inBook {
+			return "#" + anchor
+		}
+		if file == "" {
+			file = fmt.Sprintf("c%d", chapter+1)
+		}
+		return file + ".xhtml#" + anchor
+	}
+	var full []fullStory
 	var out []chapter
 	var front strings.Builder
 	for _, s := range e.Sections {
@@ -57,7 +84,7 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 		}
 	}
 	if front.Len() > 0 {
-		out = append(out, chapter{"Front page", template.HTML(front.String())})
+		out = append(out, chapter{Title: "Front page", Body: template.HTML(front.String())})
 	}
 	for _, s := range e.Sections {
 		var b strings.Builder
@@ -83,7 +110,7 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 				}
 				b.WriteString("</ul>\n")
 			}
-			out = append(out, chapter{"Your day", template.HTML(b.String())})
+			out = append(out, chapter{Title: "Your day", Body: template.HTML(b.String())})
 		case s.Kind == "training":
 			sessions, _ := s.Content["sessions"].([]any)
 			if len(sessions) == 0 {
@@ -109,7 +136,7 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 					b.WriteString("</ul>\n")
 				}
 			}
-			out = append(out, chapter{"Your training", template.HTML(b.String())})
+			out = append(out, chapter{Title: "Your training", Body: template.HTML(b.String())})
 		case s.Kind == "mail":
 			if s.Status == "ok" {
 				if i := str(s.Content["intro"]); i != "" {
@@ -128,7 +155,7 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 				b.WriteString("</li>\n")
 			}
 			b.WriteString("</ul>\n")
-			out = append(out, chapter{"Your inbox", template.HTML(b.String())})
+			out = append(out, chapter{Title: "Your inbox", Body: template.HTML(b.String())})
 		case strings.HasPrefix(s.Kind, "news:") && len(s.Articles) > 0:
 			if s.Status == "ok" {
 				if i := str(s.Content["intro"]); i != "" {
@@ -139,7 +166,7 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 				if i > 0 {
 					b.WriteString("<hr/>\n")
 				}
-				fmt.Fprintf(&b, "<h2>%s</h2>\n<p class=\"by\">%s", esc(a.Headline), esc(a.SourceName))
+				fmt.Fprintf(&b, "<h2 id=\"a%d\">%s</h2>\n<p class=\"by\">%s", a.ID, esc(a.Headline), esc(a.SourceName))
 				if !a.PublishedAt.IsZero() {
 					fmt.Fprintf(&b, " · %s", esc(when(a.PublishedAt, loc, e.Date)))
 				}
@@ -147,11 +174,51 @@ func chapters(e *store.Edition, loc *time.Location) []chapter {
 				if a.Summary != "" {
 					fmt.Fprintf(&b, "<p>%s</p>\n", esc(a.Summary))
 				}
-				if a.URL != "" {
-					fmt.Fprintf(&b, "<p class=\"by\"><a href=\"%s\">Full story</a></p>\n", esc(a.URL))
+				if t := texts[a.ID]; t != "" {
+					fmt.Fprintf(&b, "<p class=\"by\"><a href=\"%s\">Read the full story</a></p>\n", esc(link(0, storiesFile, fmt.Sprintf("f%d", a.ID))))
+					full = append(full, fullStory{a, t, len(out), sectionTitle(s.Kind)})
+				} else if a.URL != "" {
+					fmt.Fprintf(&b, "<p class=\"by\">Summary only. <a href=\"%s\" rel=\"noreferrer\">Full story on the website</a></p>\n", esc(a.URL))
 				}
 			}
-			out = append(out, chapter{sectionTitle(s.Kind), template.HTML(b.String())})
+			out = append(out, chapter{Title: sectionTitle(s.Kind), Body: template.HTML(b.String())})
+		}
+	}
+	if len(full) > 0 {
+		var b strings.Builder
+		var parts []epub.Part
+		for i, f := range full {
+			if i > 0 {
+				b.WriteString("<hr/>\n")
+			}
+			anchor := fmt.Sprintf("f%d", f.a.ID)
+			parts = append(parts, epub.Part{Title: f.a.Headline, Anchor: anchor})
+			fmt.Fprintf(&b, "<h2 id=\"%s\">%s</h2>\n<p class=\"by\">%s", anchor, esc(f.a.Headline), esc(f.a.SourceName))
+			if !f.a.PublishedAt.IsZero() {
+				fmt.Fprintf(&b, " · %s", esc(when(f.a.PublishedAt, loc, e.Date)))
+			}
+			b.WriteString("</p>\n")
+			for _, p := range paragraphs(f.text) {
+				fmt.Fprintf(&b, "<p>%s</p>\n", esc(p))
+			}
+			fmt.Fprintf(&b, "<p class=\"by\"><a href=\"%s\">Back to %s</a>", esc(link(f.chapter, "", fmt.Sprintf("a%d", f.a.ID))), esc(f.section))
+			if f.a.URL != "" {
+				fmt.Fprintf(&b, " · <a href=\"%s\" rel=\"noreferrer\">On the website</a>", esc(f.a.URL))
+			}
+			b.WriteString("</p>\n")
+		}
+		out = append(out, chapter{Title: "Full stories", Body: template.HTML(b.String()), File: storiesFile, Parts: parts})
+	}
+	return out
+}
+
+// paragraphs splits a story's plain text (a blank line between
+// paragraphs) into paragraphs.
+func paragraphs(text string) []string {
+	var out []string
+	for _, p := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n") {
+		if p = strings.Join(strings.Fields(p), " "); p != "" {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -192,6 +259,17 @@ func (s *Server) readerEdition(w http.ResponseWriter, r *http.Request) (*store.E
 	return e, loc, true
 }
 
+// storyTexts loads the full stories for the e-reader versions. Without
+// them the paper is still whole, with summaries, so a failure is only
+// logged.
+func (s *Server) storyTexts(r *http.Request, e *store.Edition) map[int64]string {
+	texts, err := s.Store.StoryTexts(r.Context(), userFrom(r.Context()).ID, e.ID)
+	if err != nil {
+		s.Log.Error("load full stories", "edition", e.Date, "err", err)
+	}
+	return texts
+}
+
 // einkPage is the paper for an e-reader's browser.
 func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	e, loc, ok := s.readerEdition(w, r)
@@ -200,8 +278,14 @@ func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	}
 	d, _ := time.Parse("2006-01-02", e.Date)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Through an e-reader link the page's links keep to it; signed in, they
+	// lead to the rest of the paper too.
+	epubURL, fullURL := s.Base+"/editions/"+e.Date+"/epub", s.Base+"/"
+	if token, ok := r.Context().Value(readerTokenKey{}).(string); ok {
+		epubURL, fullURL = s.Base+"/r/"+token+"/editions/"+e.Date+"/epub", ""
+	}
 	if err := s.pages["eink"].ExecuteTemplate(w, "eink", map[string]any{"Base": s.Base, "Date": d.Format("Monday, January 2, 2006"),
-		"ISODate": e.Date, "Chapters": chapters(e, loc)}); err != nil {
+		"EpubURL": epubURL, "FullURL": fullURL, "Chapters": chapters(e, loc, s.storyTexts(r, e), false)}); err != nil {
 		s.Log.Error("render eink", "err", err)
 	}
 }
@@ -216,8 +300,8 @@ func (s *Server) epubDownload(w http.ResponseWriter, r *http.Request) {
 	d, _ := time.Parse("2006-01-02", e.Date)
 	book := epub.Book{ID: "urn:morning-edition:" + u.ID + ":" + e.Date, Title: "The Morning Edition, " + d.Format("January 2, 2006"),
 		Author: "The Morning Edition", Date: d}
-	for _, c := range chapters(e, loc) {
-		book.Chapters = append(book.Chapters, epub.Chapter{Title: c.Title, Body: string(c.Body)})
+	for _, c := range chapters(e, loc, s.storyTexts(r, e), true) {
+		book.Chapters = append(book.Chapters, epub.Chapter{Title: c.Title, Body: string(c.Body), File: c.File, Parts: c.Parts})
 	}
 	b, err := book.Write()
 	if err != nil {

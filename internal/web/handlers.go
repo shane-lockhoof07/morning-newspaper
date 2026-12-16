@@ -171,6 +171,9 @@ type settingsData struct {
 	Places      []collect.Place
 	PlaceError  string
 	PlaceSearch bool // the search is available
+
+	ReaderLink  *store.ReaderLink
+	ReaderToken string // a link's secret, shown only when it was just made
 }
 
 var notices = map[string]string{
@@ -193,6 +196,7 @@ var notices = map[string]string{
 	"mail":         "Saved. Your next paper's inbox follows it.",
 	"shown":        "Their mail can appear in your paper again.",
 	"disconnected": "Google is disconnected, and the calendar and mail it had collected are deleted.",
+	"reader-off":   "The e-reader link is turned off. It no longer opens your paper.",
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
@@ -276,6 +280,13 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 		refresh = d.Update.Refresh
 	case "users":
 		d.Users, err = s.Store.ListUsers(ctx)
+	case "account":
+		d.ReaderLink, err = s.Store.ReaderLinkFor(ctx, u.ID)
+		if l := d.ReaderLink; l != nil {
+			loc := s.readerLoc(ctx, u.ID)
+			l.CreatedAt, l.LastUsed = l.CreatedAt.In(loc), l.LastUsed.In(loc)
+		}
+		d.ReaderToken = form["reader_token"]
 	case "google":
 		if d.GoogleApp, err = s.Store.GoogleApp(ctx); err == nil {
 			d.Google, err = s.Store.GoogleAccount(ctx, u.ID)
@@ -586,6 +597,21 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		err = s.Sessions.RevokeAll(r.Context(), u.ID, keep)
 	}
 	s.afterPost(w, r, "account", "password", err)
+}
+
+// newReaderLink makes the reader a new e-reader link, replacing the old,
+// and shows its secret this once.
+func (s *Server) newReaderLink(w http.ResponseWriter, r *http.Request) {
+	token, err := s.Store.NewReaderLink(r.Context(), userFrom(r.Context()).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.renderSettings(w, r, "account", http.StatusOK, "", map[string]string{"reader_token": token})
+}
+
+func (s *Server) deleteReaderLink(w http.ResponseWriter, r *http.Request) {
+	s.afterPost(w, r, "account", "reader-off", s.Store.DeleteReaderLink(r.Context(), userFrom(r.Context()).ID))
 }
 
 // learnNow rewrites the reader's learned note in the background.

@@ -17,7 +17,9 @@ there's nothing more to scroll.
   story, and once a week it writes down what it has learned. You can read and edit that note.
 - **Read it anywhere.** It works in a phone browser or on a desktop. It also has an
   e-reader version and an EPUB download for Kobo, Kindle and e-book apps. It works without
-  JavaScript.
+  JavaScript. Both carry the whole text of every story the paper could read, linked from its
+  summary, so you can read them where the publisher's site won't open (an old e-reader's
+  browser, or no internet).
 
 ## What goes into the paper
 
@@ -166,6 +168,41 @@ everything the paper collected from it.
 The server needs permission to call a private address: name the host in `OUTBOUND_ALLOW_HOSTS`,
 and on Kubernetes add a NetworkPolicy on each side for port 8081. Today's sessions are printed as
 planned; no AI model sees them.
+
+## Old e-readers (optional)
+
+An old e-reader's browser (a Nook or early Kobo, say) usually can't sign in here or use today's
+HTTPS. For one, *Settings › Account › E-reader link* makes a private link that opens the
+e-reader page and its EPUB, and nothing else. Anyone who has it can read the whole paper,
+calendar and inbox included, so it is shown once; making a new one or turning it off stops the
+old one at once.
+
+The e-reader reaches it over plain HTTP, so your proxy has to pass `http://<server>/paper/r/`
+through without redirecting to HTTPS, with `/paper/static/` for its style sheet, and nothing
+else. Keep that address off the internet: serve
+it on your home network only. On Kubernetes with Traefik, an Ingress like this one does it
+(the address has no hostname, so the e-reader can use the server's IP address):
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: paper-reader-link
+  namespace: paper
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /paper/r/
+            pathType: Prefix
+            backend: { service: { name: paper, port: { name: http } } }
+          - path: /paper/static/
+            pathType: Prefix
+            backend: { service: { name: paper, port: { name: http } } }
+```
 
 ## Commands
 

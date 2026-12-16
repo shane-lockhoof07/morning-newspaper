@@ -129,6 +129,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("GET /eink/{$}", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/eink", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/epub", s.signedIn(s.epubDownload))
+	// An e-reader's private link: no sign-in, only these two pages.
+	route("GET /r/{token}/{$}", s.readerLinked(s.einkPage))
+	route("GET /r/{token}/editions/{date}/epub", s.readerLinked(s.epubDownload))
 	route("POST /articles/{id}/rate", s.signedIn(s.rate))
 	route("POST /articles/{id}/hide-sender", s.signedIn(s.hideSender))
 	route("POST /settings/google/mail", s.signedIn(s.saveMailNote))
@@ -156,6 +159,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("POST /settings/updates", s.signedIn(s.adminOnly(s.startUpdate)))
 	route("POST /settings/users/add", s.signedIn(s.adminOnly(s.addUser)))
 	route("POST /settings/account/password", s.signedIn(s.changePassword))
+	route("POST /settings/reader-link", s.signedIn(s.newReaderLink))
+	route("POST /settings/reader-link/delete", s.signedIn(s.deleteReaderLink))
 	route("POST /settings/google/app", s.signedIn(s.adminOnly(s.saveGoogleApp)))
 	route("POST /google/connect", s.signedIn(s.googleConnect))
 	route("GET /google/callback", s.signedIn(s.googleCallback))
@@ -220,6 +225,32 @@ func (s *Server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r.WithContext(context.WithValue(ctx, ctxKey{}, user)))
 	}
 }
+
+// readerLinked lets in the holder of a user's e-reader link (see
+// store.NewReaderLink) as that user, for the e-reader pages only.
+func (s *Server) readerLinked(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		token := r.PathValue("token")
+		user, err := s.Store.UserByReaderToken(ctx, token)
+		if errors.Is(err, store.ErrNotFound) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte("This reading link doesn't open a paper. It may have been turned off or replaced: make a new one under Settings, Account.\n"))
+			return
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		ctx = context.WithValue(ctx, ctxKey{}, user)
+		next(w, r.WithContext(context.WithValue(ctx, readerTokenKey{}, token)))
+	}
+}
+
+// readerTokenKey marks a request let in by an e-reader link; its value is
+// the link's secret, for the page's own links.
+type readerTokenKey struct{}
 
 func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -499,6 +499,28 @@
     <label>New password again <input type="password" name="new_password2" required minlength="10" autocomplete="new-password"></label>
     <button>Change password</button>
   </form>
+
+  <h2>E-reader link</h2>
+  <p class="hint">For an e-reader whose browser can't sign in here, such as an old Nook or Kobo: a private link that
+    opens today's paper (the e-reader version, with its e-book download) and nothing else. Anyone with the link can
+    read your whole paper, including your calendar, inbox and workouts, so keep it on the e-reader. It works only
+    where your server allows it, usually just on your home network.</p>
+  {{with $d.ReaderToken}}
+  <p><strong>Your new link.</strong> Type it into the e-reader's browser and bookmark it. It is shown only this once;
+    if you lose it, make a new one.</p>
+  <p><code>http://<em>your server's home address</em>{{$b}}/r/{{.}}/</code></p>
+  <p class="hint">Capitals and the dashes don't matter. The address is the one your e-reader can reach, e.g.
+    <code>http://192.168.1.20{{$b}}/r/{{.}}/</code>.</p>
+  {{end}}
+  {{with $d.ReaderLink}}
+  <p>Your link was made {{.CreatedAt.Format "January 2, 2006"}}{{if .LastUsed.IsZero}} and hasn't been opened yet{{else}},
+    last opened {{.LastUsed.Format "January 2, 2006 at 3:04 PM"}}{{end}}.</p>
+  <form method="post" action="{{$b}}/settings/reader-link" class="inline"><button class="secondary">Make a new link</button></form>
+  <form method="post" action="{{$b}}/settings/reader-link/delete" class="inline"><button class="secondary">Turn the link off</button></form>
+  <p class="hint">A new link replaces this one; the old one stops working.</p>
+  {{else}}
+  <form method="post" action="{{$b}}/settings/reader-link" class="inline"><button>Make an e-reader link</button></form>
+  {{end}}
 </section>
 {{end}}
 {{end}}

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>{{.Date}} · The Morning Edition</title>
 <link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
 <link rel="apple-touch-icon" href="{{.Base}}/static/apple-touch-icon.png">
@@ -10,7 +11,7 @@
 </head>
 <body>
 <header><div class="name">The Morning Edition</div><div class="date">{{.Date}}</div>
-  <nav><a href="{{.Base}}/editions/{{.ISODate}}/epub">Download as an e-book</a> · <a href="{{.Base}}/">Full version</a></nav></header>
+  <nav><a href="{{.EpubURL}}">Download as an e-book</a>{{with .FullURL}} · <a href="{{.}}">Full version</a>{{end}}</nav></header>
 {{if not .Chapters}}<p>Nothing to print today.</p>{{end}}
 {{range .Chapters}}
 <section><h1>{{.Title}}</h1>

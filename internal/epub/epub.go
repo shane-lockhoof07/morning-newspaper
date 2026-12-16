@@ -17,6 +17,25 @@ import (
 type Chapter struct {
 	Title string
 	Body  string
+	// File is the chapter's file name without ".xhtml", for links between
+	// chapters; "" means c1, c2… by position. Use letters, digits and dashes.
+	File string
+	// Parts are places inside the chapter listed under it in the table of
+	// contents.
+	Parts []Part
+}
+
+// Part is a place in a chapter: Anchor is the id of an element in its Body.
+type Part struct {
+	Title  string
+	Anchor string
+}
+
+func (b Book) file(i int) string {
+	if f := b.Chapters[i].File; f != "" {
+		return f + ".xhtml"
+	}
+	return fmt.Sprintf("c%d.xhtml", i+1)
 }
 
 // Book is the paper.
@@ -58,7 +77,7 @@ func (b Book) Write() ([]byte, error) {
 		{"OEBPS/toc.ncx", b.ncx()},
 	}
 	for i, c := range b.Chapters {
-		files = append(files, struct{ name, body string }{fmt.Sprintf("OEBPS/c%d.xhtml", i+1), page(c.Title, c.Body)})
+		files = append(files, struct{ name, body string }{"OEBPS/" + b.file(i), page(c.Title, c.Body)})
 	}
 	for _, f := range files {
 		w, err := z.Create(f.name)
@@ -88,7 +107,7 @@ func page(title, body string) string {
 func (b Book) opf() string {
 	var man, spine strings.Builder
 	for i := range b.Chapters {
-		fmt.Fprintf(&man, `<item id="c%d" href="c%d.xhtml" media-type="application/xhtml+xml"/>`+"\n", i+1, i+1)
+		fmt.Fprintf(&man, `<item id="c%d" href="%s" media-type="application/xhtml+xml"/>`+"\n", i+1, b.file(i))
 		fmt.Fprintf(&spine, `<itemref idref="c%d"/>`+"\n", i+1)
 	}
 	return `<?xml version="1.0" encoding="UTF-8"?>
@@ -114,7 +133,15 @@ func (b Book) opf() string {
 func (b Book) nav() string {
 	var li strings.Builder
 	for i, c := range b.Chapters {
-		fmt.Fprintf(&li, `<li><a href="c%d.xhtml">%s</a></li>`+"\n", i+1, Escape(c.Title))
+		fmt.Fprintf(&li, `<li><a href="%s">%s</a>`, b.file(i), Escape(c.Title))
+		if len(c.Parts) > 0 {
+			li.WriteString("<ol>\n")
+			for _, p := range c.Parts {
+				fmt.Fprintf(&li, `<li><a href="%s#%s">%s</a></li>`+"\n", b.file(i), Escape(p.Anchor), Escape(p.Title))
+			}
+			li.WriteString("</ol>")
+		}
+		li.WriteString("</li>\n")
 	}
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
@@ -126,9 +153,17 @@ func (b Book) nav() string {
 
 func (b Book) ncx() string {
 	var pts strings.Builder
+	order := 0
 	for i, c := range b.Chapters {
-		fmt.Fprintf(&pts, `<navPoint id="p%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="c%d.xhtml"/></navPoint>`+"\n",
-			i+1, i+1, Escape(c.Title), i+1)
+		order++
+		fmt.Fprintf(&pts, `<navPoint id="p%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="%s"/>`,
+			order, order, Escape(c.Title), b.file(i))
+		for _, p := range c.Parts {
+			order++
+			fmt.Fprintf(&pts, "\n"+`<navPoint id="p%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="%s#%s"/></navPoint>`,
+				order, order, Escape(p.Title), b.file(i), Escape(p.Anchor))
+		}
+		pts.WriteString("</navPoint>\n")
 	}
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">

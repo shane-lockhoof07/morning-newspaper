@@ -390,6 +390,31 @@ type Article struct {
 	Feedback    string // the reader's current rating: "up", "down" or ""
 }
 
+// StoryTexts returns the full text of the news stories in the user's
+// edition whose own pages were read, by article id: for the e-reader
+// versions, which carry the whole story because an old reader's browser
+// often can't open the publisher's site. Stories without one are left out.
+func (s *Store) StoryTexts(ctx context.Context, userID string, editionID int64) (map[int64]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT a.id, i.text FROM articles a
+		JOIN sections sc ON sc.id = a.section_id JOIN editions e ON e.id = sc.edition_id
+		JOIN items i ON i.id = a.item_id
+		WHERE e.user_id = ? AND e.id = ? AND sc.kind LIKE 'news:%' AND i.text_status = 'ok' AND i.text <> ''`, userID, editionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var text string
+		if err := rows.Scan(&id, &text); err != nil {
+			return nil, err
+		}
+		out[id] = text
+	}
+	return out, rows.Err()
+}
+
 // EditionByDate returns the user's edition for date with the user's own
 // ratings, or ErrNotFound.
 func (s *Store) EditionByDate(ctx context.Context, userID, date string) (*Edition, error) {
