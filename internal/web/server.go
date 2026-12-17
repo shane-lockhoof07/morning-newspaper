@@ -6,7 +6,9 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -31,6 +33,17 @@ var templateFS embed.FS
 
 //go:embed static
 var staticFS embed.FS
+
+// assetURL returns a static file's path with a stamp of its contents, so a
+// browser that keeps an old copy (the Nook's does) fetches each new release's.
+func assetURL(base, name string) string {
+	b, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		return base + "/static/" + name
+	}
+	sum := sha256.Sum256(b)
+	return base + "/static/" + name + "?v=" + hex.EncodeToString(sum[:6])
+}
 
 type Server struct {
 	Store    *store.Store
@@ -79,6 +92,7 @@ func userFrom(ctx context.Context) *store.User {
 // Handler builds the routes. Call it once.
 func (s *Server) Handler() (http.Handler, error) {
 	funcs := template.FuncMap{
+		"asset":        assetURL,
 		"weightLabel":  weightLabel,
 		"weights":      func() []weightOption { return weightOptions },
 		"when":         when,

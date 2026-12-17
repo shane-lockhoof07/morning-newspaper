@@ -5,6 +5,7 @@
 html { background: #f0f0f0; color: #111; } /* the reader's pictures' white is made this grey (pictures.go) */
 body { font: 20px/1.45 Georgia, "Droid Serif", "Times New Roman", serif; margin: 0 auto; max-width: 34em; padding: 0 4% 2em; }
 a { color: #111; }
+img { max-width: 100%; }
 
 /* The masthead */
 header { text-align: center; padding: .7em 0 0; }

@@ -7,7 +7,7 @@
 <title>{{.Title}} · The Morning Edition</title>
 <link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
 <link rel="apple-touch-icon" href="{{.Base}}/static/apple-touch-icon.png">
-<link rel="stylesheet" href="{{.Base}}/static/style.css">
+<link rel="stylesheet" href="{{asset .Base "style.css"}}">
 </head>
 <body>
 {{if .Demo}}<div class="demo-banner">Demo mode: sample data, nothing is fetched and no model is called.</div>{{end}}

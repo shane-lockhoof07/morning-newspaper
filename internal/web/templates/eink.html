@@ -7,7 +7,7 @@
 <title>{{.Date}} · The Morning Edition</title>
 <link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
 <link rel="apple-touch-icon" href="{{.Base}}/static/apple-touch-icon.png">
-<link rel="stylesheet" href="{{.Base}}/static/eink.css">
+<link rel="stylesheet" href="{{asset .Base "eink.css"}}">
 </head>
 <body>
 {{with .Cover}}<div class="cover"><img src="{{.}}" alt=""></div>{{end}}
