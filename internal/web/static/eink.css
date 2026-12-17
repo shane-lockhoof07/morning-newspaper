@@ -13,7 +13,7 @@ header .name { font-size: 2em; font-weight: bold; line-height: 1.1; letter-spaci
 header .date { border-top: 3px solid #111; border-bottom: 1px solid #111; margin: .45em 0 0; padding: .25em 0;
   font-size: .72em; text-transform: uppercase; letter-spacing: .12em; }
 header nav { font-size: .72em; margin: .4em 0 0; }
-header .masthead { display: block; width: 67%; height: auto; margin: 0 auto; }
+header .masthead { display: block; width: 100%; height: auto; }
 
 /* The reader's cover: the first screen, before the masthead */
 .cover { margin: .8em 0 1.2em; }
