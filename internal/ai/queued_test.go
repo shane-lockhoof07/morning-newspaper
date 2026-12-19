@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"ai-newspaper/internal/modelhub"
 )
@@ -30,8 +31,10 @@ func TestQueuedModel(t *testing.T) {
 		body["model"] != "gemma4:26b" || body["format"] == nil || opts["num_predict"] != 9.0 || opts["num_ctx"] != 16384.0 {
 		t.Errorf("sent %v", sent)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	down := &Queued{Hub: modelhub.New("http://127.0.0.1:1", "mh_t", nil), Model: "m"}
-	if _, err := down.Generate(context.Background(), Request{}); !errors.Is(err, ErrUnavailable) {
+	if _, err := down.Generate(ctx, Request{}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("down: %v", err)
 	}
 }

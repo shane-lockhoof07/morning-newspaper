@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -59,6 +60,20 @@ func TestRunWaitsForTheResult(t *testing.T) {
 	}
 }
 
+func TestRunRetriesUntilItConnects(t *testing.T) {
+	h := queue(t, nil, says(200, `{"id":41,"state":"done","result":{"ok":true}}`))
+	tries := 0
+	h.HTTP.Transport = &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if tries++; tries < 3 {
+			addr = "127.0.0.1:1"
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+	if _, err := h.Run(context.Background(), testReq); err != nil || tries < 3 {
+		t.Errorf("%v after %d tries", err, tries)
+	}
+}
+
 func TestRunFailures(t *testing.T) {
 	h := queue(t, nil, says(200, `{"id":41,"state":"failed","error":"timed out after 10m0s"}`))
 	var qe *QueueError
@@ -69,6 +84,9 @@ func TestRunFailures(t *testing.T) {
 	if _, err := h.Run(context.Background(), testReq); !errors.As(err, &qe) || qe.Code != 401 {
 		t.Errorf("401 should end the wait: %v", err)
 	}
+	oldDial := dialGiveUp
+	dialGiveUp = 20 * time.Millisecond
+	defer func() { dialGiveUp = oldDial }()
 	if _, err := New("http://127.0.0.1:1", "mh_t", nil).Run(context.Background(), testReq); !errors.Is(err, ErrQueueUnreachable) {
 		t.Errorf("down: %v", err)
 	}

@@ -107,6 +107,9 @@ func (w *Writer) attempt(ctx context.Context, cs []*Clue, ref string) error {
 		return nil
 	}
 	guesses, err := w.solve(ctx, solvable, ref)
+	if errors.Is(err, errBadReply) {
+		guesses, err = w.solve(ctx, solvable, ref) // not the clues' fault: ask again
+	}
 	if err != nil {
 		return w.tolerate(err, ref)
 	}
@@ -209,23 +212,31 @@ func (w *Writer) solve(ctx context.Context, cs []*Clue, ref string) (map[int][]s
 	for i, c := range cs {
 		fmt.Fprintf(&b, "\n%d. %s (%d letters, starts with %c)", i+1, c.Text, len(c.Answer), c.Answer[0])
 	}
+	// "clue_number" sorts before "guesses", so the model writes it first. When
+	// it came last, gemma4:26b wrote the number of letters there instead.
 	var out struct {
 		Answers []struct {
+			Number  int      `json:"clue_number"`
 			Guesses []string `json:"guesses"`
-			N       int      `json:"n"`
 		} `json:"answers"`
 	}
 	err := w.ask(ctx, "solve", ref, ai.Request{System: solveSystem, Prompt: b.String(), MaxTokens: 2048,
 		Schema: listOf("answers", map[string]any{
-			"n":       map[string]any{"type": "integer"},
-			"guesses": map[string]any{"type": "array", "items": str, "minItems": 1, "maxItems": maxGuesses},
+			"clue_number": map[string]any{"type": "integer", "minimum": 1, "maximum": len(cs)},
+			"guesses":     map[string]any{"type": "array", "items": str, "minItems": 1, "maxItems": maxGuesses},
 		})}, &out)
 	if err != nil {
 		return nil, err
 	}
 	guesses := map[int][]string{}
 	for _, a := range out.Answers {
-		guesses[a.N] = a.Guesses[:min(len(a.Guesses), maxGuesses)]
+		if _, twice := guesses[a.Number]; twice || a.Number < 1 || a.Number > len(cs) {
+			return nil, fmt.Errorf("%w: clue number %d is wrong or repeated", errBadReply, a.Number)
+		}
+		guesses[a.Number] = a.Guesses[:min(len(a.Guesses), maxGuesses)]
+	}
+	if len(guesses) != len(cs) {
+		return nil, fmt.Errorf("%w: %d of %d clues answered", errBadReply, len(guesses), len(cs))
 	}
 	return guesses, nil
 }

@@ -135,9 +135,9 @@ func TestWriteRetriesOnlyWhatFailed(t *testing.T) {
 			t.Errorf("the solver was shown an answer:\n%s", prompt)
 		}
 		if call == 2 { // ABC, GHI, ADG, BEH, CFI: GHI is missed
-			return `{"answers":[{"n":1,"guesses":["xyz","a.b.c."]},{"n":2,"guesses":["GOT"]},{"n":3,"guesses":["ADG"]},{"n":4,"guesses":["BEH"]},{"n":5,"guesses":["CFI"]}]}`, nil
+			return `{"answers":[{"clue_number":1,"guesses":["xyz","a.b.c."]},{"clue_number":2,"guesses":["GOT"]},{"clue_number":3,"guesses":["ADG"]},{"clue_number":4,"guesses":["BEH"]},{"clue_number":5,"guesses":["CFI"]}]}`, nil
 		}
-		return `{"answers":[{"n":1,"guesses":["DEF"]},{"n":2,"guesses":["GHI"]}]}`, nil
+		return `{"answers":[{"clue_number":1,"guesses":["DEF"]},{"clue_number":2,"guesses":["GHI"]}]}`, nil
 	}}
 	p, err := f.writer().Write(context.Background(), testGrid, "r")
 	if err != nil || p.Problems() != 0 {
@@ -162,7 +162,7 @@ func TestWriteFlagsWhatNeverWorks(t *testing.T) {
 		return "not json", nil
 	}}
 	p, err := f.writer().Write(context.Background(), testGrid, "r")
-	if err != nil || p.Problems() != 6 || len(f.kinds) != 2*maxAttempts {
+	if err != nil || p.Problems() != 6 || len(f.kinds) != 3*maxAttempts {
 		t.Errorf("%v, %d problems, %d calls", err, p.Problems(), len(f.kinds))
 	}
 	if !strings.Contains(p.Text(), "** not checked by solving") {
@@ -176,5 +176,28 @@ func TestWriteStopsWhenTheModelIsAway(t *testing.T) {
 	}}
 	if _, err := f.writer().Write(context.Background(), testGrid, "r"); !errors.Is(err, ai.ErrUnavailable) || len(f.kinds) != 1 {
 		t.Errorf("%v after %d calls", err, len(f.kinds))
+	}
+}
+
+func TestMisnumberedGuessesDontCountAgainstTheClues(t *testing.T) {
+	// The first solve numbers every answer 3, its number of letters.
+	f := &fakeModel{answer: func(kind string, call int, _ string) (string, error) {
+		if kind == "clue" {
+			return cluesFor(func(string) string { return "Fine" }), nil
+		}
+		var l []map[string]any
+		for i, a := range testAnswers {
+			n := i + 1
+			if call == 2 {
+				n = 3
+			}
+			l = append(l, map[string]any{"clue_number": n, "guesses": []string{a}})
+		}
+		b, _ := json.Marshal(map[string]any{"answers": l})
+		return string(b), nil
+	}}
+	p, err := f.writer().Write(context.Background(), testGrid, "r")
+	if got := strings.Join(f.kinds, " "); err != nil || p.Problems() != 0 || got != "clue solve solve" {
+		t.Errorf("%v, calls %s\n%s", err, got, p.Text())
 	}
 }

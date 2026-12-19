@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -48,6 +49,7 @@ func (e *QueueError) Error() string {
 }
 
 var (
+	dialGiveUp = time.Minute      // to connect at all
 	pollWait   = 60 * time.Second // how long model-hub holds each poll
 	pollPause  = 5 * time.Second  // between polls that failed
 	pollGiveUp = 5 * time.Minute  // model-hub may restart; it keeps its queue
@@ -69,8 +71,23 @@ func (h *Hub) Run(ctx context.Context, r QueueRequest) (json.RawMessage, error) 
 		Result     json.RawMessage `json:"result"`
 		ResultGone bool            `json:"result_gone"`
 	}
-	if err := h.queueCall(ctx, 30*time.Second, http.MethodPost, "/api/requests", r, &st); err != nil {
-		return nil, err
+	// Never connected means nothing was queued, so it's safe to try again. A
+	// new pod is refused for its first seconds, until k3s applies its network
+	// policies.
+	for start := time.Now(); ; {
+		err := h.queueCall(ctx, 30*time.Second, http.MethodPost, "/api/requests", r, &st)
+		if err == nil {
+			break
+		}
+		var op *net.OpError
+		if !errors.As(err, &op) || op.Op != "dial" || time.Since(start) > dialGiveUp {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pollPause):
+		}
 	}
 	if st.ID == 0 {
 		return nil, &QueueError{Reason: "no request id in the reply"}
