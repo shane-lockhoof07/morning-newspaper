@@ -13,6 +13,9 @@
 //	paper snapshot --dir /backup
 //	                           copy the database there while the app runs (what the
 //	                           nightly backup does)
+//	paper puzzle-samples [--minis 10] [--dailies 0] [--model gemma4:26b]
+//	                           write clues for sample crosswords through model-hub's
+//	                           queue and print them, to judge the model (no database)
 //	paper new-master-key       print a key for PAPER_MASTER_KEYS
 //	paper version              print the version
 //
@@ -26,7 +29,8 @@
 //	FORWARDED_HOPS        trusted reverse proxies in front (0)
 //	PAPER_DEMO            "true" seeds a demo account and never calls out
 //	OUTBOUND_ALLOW_HOSTS  private hosts the server may call (e.g. your Ollama PC)
-//	PAPER_MODELHUB_URL    optional model-hub server that AI jobs are reported to
+//	PAPER_MODELHUB_URL    optional model-hub server that AI jobs are reported to, and
+//	                      whose queue runs the model for crossword clues
 //	PAPER_MODELHUB_TOKEN  its app token (model-hub client-add <app> --role app)
 //	PAPER_UPDATER_URL     optional app-updater server: the Update button in Settings
 //	PAPER_UPDATER_TOKEN   this app's token for it
@@ -53,6 +57,7 @@ import (
 
 	"golang.org/x/term"
 
+	"ai-newspaper/internal/ai"
 	"ai-newspaper/internal/auth"
 	"ai-newspaper/internal/backup"
 	"ai-newspaper/internal/collect"
@@ -62,6 +67,7 @@ import (
 	"ai-newspaper/internal/modelhub"
 	"ai-newspaper/internal/nightly"
 	"ai-newspaper/internal/notify"
+	"ai-newspaper/internal/puzzle"
 	"ai-newspaper/internal/store"
 	"ai-newspaper/internal/updater"
 	"ai-newspaper/internal/web"
@@ -104,12 +110,14 @@ func main() {
 		err = createUser(log, args)
 	case "snapshot":
 		err = snapshot(log, args)
+	case "puzzle-samples":
+		err = puzzleSamples(log, args)
 	case "version":
 		fmt.Println(version)
 	case "new-master-key":
 		fmt.Println("1:" + crypto.NewKey())
 	default:
-		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, new-master-key, version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, puzzle-samples, new-master-key, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -436,4 +444,61 @@ func nightlyOnce(log *slog.Logger) error {
 	job := &nightly.Job{Store: st, Collect: collect.NewRunner(st, log, env("PAPER_DEMO", "false") == "true"),
 		Build: &edition.Builder{Store: st, Log: log, Hub: hub(log)}, Log: log}
 	return job.Run(ctx, time.Duration(sc.WaitMinutes)*time.Minute)
+}
+
+// puzzleSamples writes clues for the sample grids and prints the puzzles with
+// their answers, so a person can judge the clues. Each puzzle is printed as
+// soon as it's done.
+func puzzleSamples(log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("puzzle-samples", flag.ContinueOnError)
+	minis := fs.Int("minis", 10, "how many 5x5 puzzles")
+	dailies := fs.Int("dailies", 0, "how many 15x15 puzzles")
+	model := fs.String("model", "gemma4:26b", "the model, as model-hub names it")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	h := hub(log)
+	if h == nil {
+		return errors.New("set PAPER_MODELHUB_URL and PAPER_MODELHUB_TOKEN: the clues are written through model-hub's queue")
+	}
+	ms, err := puzzle.SampleMinis()
+	if err != nil {
+		return err
+	}
+	ds, err := puzzle.SampleDailies()
+	if err != nil {
+		return err
+	}
+	if *minis < 0 || *minis > len(ms) || *dailies < 0 || *dailies > len(ds) {
+		return fmt.Errorf("there are %d sample minis and %d dailies", len(ms), len(ds))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	w := &puzzle.Writer{Log: log, Model: func(kind, ref string) ai.Model {
+		return &ai.Queued{Hub: h, Model: *model, Kind: kind, Ref: ref}
+	}}
+	clues, rewritten, failed, start := 0, 0, 0, time.Now()
+	for i, g := range append(ms[:*minis:*minis], ds[:*dailies]...) {
+		name := fmt.Sprintf("mini-%d", i+1)
+		if i >= *minis {
+			name = fmt.Sprintf("daily-%d", i-*minis+1)
+		}
+		t := time.Now()
+		p, err := w.Write(ctx, g, "puzzle-sample:"+name)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		for _, c := range p.Clues {
+			clues++
+			if c.Problem != "" {
+				failed++
+			} else if c.Attempts > 1 {
+				rewritten++
+			}
+		}
+		fmt.Printf("=== %s (%s)\n%s\n", name, time.Since(t).Round(time.Second), p.Text())
+	}
+	fmt.Printf("%d clues in %s with %s: %d passed first time, %d after a rewrite, %d failed (marked **)\n",
+		clues, time.Since(start).Round(time.Second), *model, clues-rewritten-failed, rewritten, failed)
+	return nil
 }

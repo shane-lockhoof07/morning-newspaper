@@ -158,9 +158,10 @@ func (o *Ollama) WaitUntilUp(ctx context.Context, every time.Duration) error {
 	}
 }
 
-func (o *Ollama) Generate(ctx context.Context, r Request) (string, error) {
+// ollamaChat is the request for Ollama's /api/chat.
+func ollamaChat(model string, r Request) map[string]any {
 	body := map[string]any{
-		"model": o.Model,
+		"model": model,
 		"messages": []map[string]string{
 			{"role": "system", "content": r.System},
 			{"role": "user", "content": r.Prompt},
@@ -173,6 +174,11 @@ func (o *Ollama) Generate(ctx context.Context, r Request) (string, error) {
 	if r.Schema != nil {
 		body["format"] = r.Schema
 	}
+	return body
+}
+
+func (o *Ollama) Generate(ctx context.Context, r Request) (string, error) {
+	body := ollamaChat(o.Model, r)
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/api/chat", bytes.NewReader(b))
 	if err != nil {
@@ -188,6 +194,11 @@ func (o *Ollama) Generate(ctx context.Context, r Request) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", &StatusError{"ollama", resp.StatusCode, clip(string(raw), 300)}
 	}
+	return ollamaReply(raw)
+}
+
+// ollamaReply is the text in /api/chat's reply.
+func ollamaReply(raw []byte) (string, error) {
 	var out struct {
 		Message struct {
 			Content string `json:"content"`

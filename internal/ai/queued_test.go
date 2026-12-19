@@ -1,0 +1,37 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"ai-newspaper/internal/modelhub"
+)
+
+func TestQueuedModel(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&sent)
+		w.WriteHeader(202)
+		w.Write([]byte(`{"id":1,"state":"done","result":{"message":{"content":"hello"}}}`))
+	}))
+	defer srv.Close()
+	q := &Queued{Hub: modelhub.New(srv.URL, "mh_t", nil), Model: "gemma4:26b", Kind: "clue", Ref: "puzzle:1"}
+	got, err := q.Generate(context.Background(), Request{System: "s", Prompt: "p", MaxTokens: 9, Schema: map[string]any{"type": "object"}})
+	if err != nil || got != "hello" {
+		t.Fatalf("%q %v", got, err)
+	}
+	body := sent["body"].(map[string]any)
+	opts := body["options"].(map[string]any)
+	if sent["priority"] != "bulk" || sent["endpoint"] != "chat" || sent["kind"] != "clue" || body["think"] != false ||
+		body["model"] != "gemma4:26b" || body["format"] == nil || opts["num_predict"] != 9.0 || opts["num_ctx"] != 16384.0 {
+		t.Errorf("sent %v", sent)
+	}
+	down := &Queued{Hub: modelhub.New("http://127.0.0.1:1", "mh_t", nil), Model: "m"}
+	if _, err := down.Generate(context.Background(), Request{}); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("down: %v", err)
+	}
+}

@@ -215,6 +215,7 @@ paper collect          fetch every enabled source now
 paper edition          make today's paper from what was collected
 paper create-user      add a user from the terminal
 paper snapshot         copy the database while the app runs (--dir DIRECTORY)
+paper puzzle-samples   write clues for sample crosswords through model-hub and print them
 paper new-master-key   print a key for PAPER_MASTER_KEYS
 paper migrate          apply database migrations and exit
 paper version          print the version
