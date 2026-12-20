@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -16,6 +18,7 @@ import (
 type Clue struct {
 	Entry
 	Text     string
+	Written  string // the answer as it's normally written, such as "in two"
 	Attempts int
 	Problem  string
 }
@@ -39,26 +42,26 @@ func (p Puzzle) Problems() int {
 
 const (
 	batch       = 13 // answers per model call: more and a small model gets careless
-	maxAttempts = 3  // per clue
+	maxAttempts = 8  // per clue; the later ones are few, and easier
 	maxClueLen  = 90
 	maxGuesses  = 3
 )
 
-// Writer writes clues. Every clue is checked by code, and then by the model
-// itself, which has to solve it without seeing the answer. That catches clues
-// that are wrong or hopelessly vague, but not a false fact that the model
-// believes both times.
+// Writer writes clues. Every clue is checked three ways: by code (it mustn't
+// give the answer away), by the model solving it without seeing the answer,
+// and by the model reviewing its facts and grammar. That catches most bad
+// clues, but not a false fact that the model believes every time.
 type Writer struct {
-	// Model returns the model for one call. kind is "clue" or "solve"; ref
-	// names the puzzle.
+	// Model returns the model for one call. kind is "clue", "solve" or
+	// "review"; ref names the puzzle.
 	Model func(kind, ref string) ai.Model
 	Log   *slog.Logger
 }
 
-// Write writes the clues for a grid. Clues that still fail after the last
-// attempt are returned with their Problem set. It returns an error only when
-// the model can't be used at all.
-func (w *Writer) Write(ctx context.Context, g Grid, ref string) (Puzzle, error) {
+// Write writes the clues for a grid, as hard as level says. Clues that still
+// fail after the last attempt are returned with their Problem set. It returns
+// an error only when the model can't be used at all.
+func (w *Writer) Write(ctx context.Context, g Grid, level Level, ref string) (Puzzle, error) {
 	p := Puzzle{Grid: g}
 	for _, e := range g.Entries() {
 		p.Clues = append(p.Clues, Clue{Entry: e, Problem: "no clue yet"})
@@ -72,7 +75,7 @@ func (w *Writer) Write(ctx context.Context, g Grid, ref string) (Puzzle, error) 
 		}
 		for len(todo) > 0 {
 			n := min(batch, len(todo))
-			if err := w.attempt(ctx, todo[:n], ref); err != nil {
+			if err := w.attempt(ctx, todo[:n], level, attempt, ref); err != nil {
 				return p, err
 			}
 			todo = todo[n:]
@@ -82,41 +85,67 @@ func (w *Writer) Write(ctx context.Context, g Grid, ref string) (Puzzle, error) 
 }
 
 // attempt writes and checks one batch.
-func (w *Writer) attempt(ctx context.Context, cs []*Clue, ref string) error {
-	texts, err := w.write(ctx, cs, ref)
+func (w *Writer) attempt(ctx context.Context, cs []*Clue, level Level, attempt int, ref string) error {
+	texts, err := again(func() (map[string]written, error) { return w.write(ctx, cs, level.at(attempt), ref) })
 	if err != nil {
 		return w.tolerate(err, ref)
 	}
 	var solvable []*Clue
 	for _, c := range cs {
 		c.Attempts++
-		text, ok := texts[c.Answer]
+		t, ok := texts[c.Answer]
 		if !ok {
 			if c.Text == "" {
 				c.Problem = "the model skipped it"
 			}
 			continue
 		}
-		c.Text, c.Problem = text, checkClue(c.Answer, text)
+		c.Text, c.Written, c.Problem = t.clue, t.written, checkClue(c.Answer, t.clue)
 		if c.Problem == "" {
-			c.Problem = "not checked by solving" // until it is
+			c.Problem = notChecked // until it is
 			solvable = append(solvable, c)
 		}
 	}
 	if len(solvable) == 0 {
 		return nil
 	}
-	guesses, err := w.solve(ctx, solvable, ref)
-	if errors.Is(err, errBadReply) {
-		guesses, err = w.solve(ctx, solvable, ref) // not the clues' fault: ask again
-	}
+	shown := level.shown(attempt)
+	guesses, err := again(func() (map[int][]string, error) { return w.solve(ctx, solvable, shown, ref) })
 	if err != nil {
 		return w.tolerate(err, ref)
 	}
+	var solved []*Clue
 	for i, c := range solvable {
-		c.Problem = judge(c.Answer, guesses[i+1])
+		if p := judge(c.Answer, guesses[i+1]); p != "" {
+			c.Problem = p
+		} else {
+			solved = append(solved, c)
+		}
+	}
+	if len(solved) == 0 {
+		return nil
+	}
+	faults, err := again(func() (map[int]string, error) { return w.review(ctx, solved, ref) })
+	if err != nil {
+		return w.tolerate(err, ref)
+	}
+	for i, c := range solved {
+		c.Problem = faults[i+1]
 	}
 	return nil
+}
+
+const notChecked = "not checked"
+
+// again asks once more after an unusable reply, or a call that failed on the
+// model's side: neither is the clues' fault.
+func again[T any](ask func() (T, error)) (T, error) {
+	v, err := ask()
+	var se *ai.StatusError
+	if errors.Is(err, errBadReply) || errors.As(err, &se) && (se.Code == 0 || se.Code >= 500) {
+		v, err = ask()
+	}
+	return v, err
 }
 
 // tolerate lets a bad reply cost only an attempt. Anything else (model-hub or
@@ -156,89 +185,158 @@ Rules for every clue:
 - It must be true, and lead a solver to exactly that answer.
 - It matches the answer's part of speech, tense and number: a plural answer gets a plural clue, a past-tense answer a past-tense clue.
 - It never contains the answer, part of the answer, or another form of the same word.
-- If the answer is an abbreviation, the clue signals it, with "Abbr.", "for short" or an abbreviation of its own.
+- If the answer is an abbreviation, the clue signals it: end with ", for short" or ": Abbr.", or use an abbreviation in the clue. Never start with "Abbr.", and never do this for a full word or name.
 - If the answer is a foreign word, the clue signals the language.
+- If the answer is mostly seen as part of a longer name or phrase, use a fill-in-the-blank: ABABA is "Addis ___".
+- If the answer is a phrase, the clue means the same as the whole phrase.
 - At most 10 words. No full stop at the end. Don't give the number of letters.
-- Prefer a specific, lively clue to a dictionary definition. A pun or misdirection is welcome if it's fair, and then the clue ends with a question mark.
+- Prefer a specific, lively clue to a dictionary definition.
+- Only a clue with a pun or a trick ends with a question mark.
 - Use only facts you are certain of. When unsure, write a plain definition.
 
 Answers are written without spaces, so some are several words: INTWO is "in two", UHAUL is "U-Haul". First work out how the answer is normally written, then write its clue.
 
 Examples:
 OREO -> Cookie that's often twisted apart
+FLA -> Miami's state: Abbr.
 ERAS -> Historical spans
 NASA -> Moon-landing org.
 ETE -> Summer, in France
 INAWE -> Wonderstruck
 BANK -> Place with many tellers of no tales?`
 
-func (w *Writer) write(ctx context.Context, cs []*Clue, ref string) (map[string]string, error) {
+type written struct{ written, clue string }
+
+func (w *Writer) write(ctx context.Context, cs []*Clue, level Level, ref string) (map[string]written, error) {
 	var b strings.Builder
-	b.WriteString("Write one clue for each of these answers:\n")
+	b.WriteString(level.style() + "\n\nWrite one clue for each of these answers:\n")
 	for _, c := range cs {
 		b.WriteString("\n" + c.Answer)
 		if c.Text != "" {
 			fmt.Fprintf(&b, "  (don't use %q: %s. Write a clearer, different clue.)", c.Text, c.Problem)
 		}
 	}
-	// Ollama writes the fields in alphabetical order (Go sorts map keys), so
-	// "as_written" comes before "clue": the model reads the answer first.
-	var out struct {
-		Clues []struct {
-			Answer string `json:"answer"`
-			Clue   string `json:"clue"`
-		} `json:"clues"`
+	// The model has to fill in one field per answer, so it can't skip or
+	// misname one. Fields come in alphabetical order (Go sorts map keys):
+	// "as_written" makes the model read the answer before it writes, and
+	// "boring_clue" gets the obvious clue out of the way.
+	fields := map[string]any{"as_written": str(40), "clue": str(120)}
+	if level >= 4 {
+		fields["boring_clue"] = str(120)
+		b.WriteString("\n\nFor each answer, first write the obvious clue as boring_clue. The real clue must not resemble it: use another meaning, or come at the answer from another side.")
 	}
-	err := w.ask(ctx, "clue", ref, ai.Request{System: writeSystem, Prompt: b.String(), MaxTokens: 2048,
-		Schema: listOf("clues", map[string]any{"answer": str, "as_written": str, "clue": str})}, &out)
+	var keys []string
+	for _, c := range cs {
+		keys = append(keys, c.Answer)
+	}
+	var out map[string]struct {
+		Written string `json:"as_written"`
+		Clue    string `json:"clue"`
+	}
+	err := w.ask(ctx, "clue", ref, ai.Request{System: writeSystem, Prompt: b.String(), MaxTokens: 3072, Schema: oneEach(keys, fields)}, &out)
 	if err != nil {
 		return nil, err
 	}
-	texts := map[string]string{}
-	for _, c := range out.Clues {
-		if t := tidy(c.Clue); t != "" {
-			texts[letters(c.Answer)] = t
+	texts := map[string]written{}
+	for answer, c := range out {
+		t := written{c.Written, tidy(c.Clue)}
+		if letters(t.written) != letters(answer) {
+			t.written = ""
+		}
+		if t.clue != "" {
+			texts[letters(answer)] = t
 		}
 	}
 	return texts, nil
 }
 
-const solveSystem = `You are an expert American crossword solver. For each clue, give your best guesses for the answer, most likely first, up to 3. A guess must have exactly the number of letters asked for and start with the letter shown. Answers of several words are written without spaces.`
+const solveSystem = `You are an expert American crossword solver. For each clue, give your best guesses for the answer, most likely first, up to 3. Each clue is followed by the answer's letters, with _ for the ones you don't know yet: a guess must fit them exactly. Answers of several words are written without spaces.`
+
+// pattern is what the solver sees of an answer: its first letter (shown 0),
+// every other letter (1) or two in three (2), as if that many crossing words
+// were in.
+func pattern(answer string, shown int) string {
+	p := []byte(answer)
+	for i := range p {
+		if shown == 0 && i > 0 || shown == 1 && i%2 == 1 || shown == 2 && i%3 == 1 {
+			p[i] = '_'
+		}
+	}
+	return string(p)
+}
 
 // solve returns the guesses by clue number, from 1.
-func (w *Writer) solve(ctx context.Context, cs []*Clue, ref string) (map[int][]string, error) {
+func (w *Writer) solve(ctx context.Context, cs []*Clue, shown int, ref string) (map[int][]string, error) {
 	var b strings.Builder
 	b.WriteString("Solve these clues:\n")
 	for i, c := range cs {
-		fmt.Fprintf(&b, "\n%d. %s (%d letters, starts with %c)", i+1, c.Text, len(c.Answer), c.Answer[0])
+		fmt.Fprintf(&b, "\n%02d. %s [%s]", i+1, c.Text, pattern(c.Answer, shown))
 	}
-	// "clue_number" sorts before "guesses", so the model writes it first. When
-	// it came last, gemma4:26b wrote the number of letters there instead.
-	var out struct {
-		Answers []struct {
-			Number  int      `json:"clue_number"`
-			Guesses []string `json:"guesses"`
-		} `json:"answers"`
+	var out map[string]struct {
+		Guesses []string `json:"guesses"`
 	}
 	err := w.ask(ctx, "solve", ref, ai.Request{System: solveSystem, Prompt: b.String(), MaxTokens: 2048,
-		Schema: listOf("answers", map[string]any{
-			"clue_number": map[string]any{"type": "integer", "minimum": 1, "maximum": len(cs)},
-			"guesses":     map[string]any{"type": "array", "items": str, "minItems": 1, "maxItems": maxGuesses},
-		})}, &out)
+		Schema: oneEach(numbers(len(cs)), map[string]any{
+			"guesses": map[string]any{"type": "array", "items": str(20), "minItems": 1, "maxItems": maxGuesses}})}, &out)
 	if err != nil {
 		return nil, err
 	}
 	guesses := map[int][]string{}
-	for _, a := range out.Answers {
-		if _, twice := guesses[a.Number]; twice || a.Number < 1 || a.Number > len(cs) {
-			return nil, fmt.Errorf("%w: clue number %d is wrong or repeated", errBadReply, a.Number)
+	for i, n := range numbers(len(cs)) {
+		a, ok := out[n]
+		if !ok {
+			return nil, fmt.Errorf("%w: clue %s not answered", errBadReply, n)
 		}
-		guesses[a.Number] = a.Guesses[:min(len(a.Guesses), maxGuesses)]
-	}
-	if len(guesses) != len(cs) {
-		return nil, fmt.Errorf("%w: %d of %d clues answered", errBadReply, len(guesses), len(cs))
+		guesses[i+1] = a.Guesses[:min(len(a.Guesses), maxGuesses)]
 	}
 	return guesses, nil
+}
+
+const reviewSystem = `You are the editor of an American newspaper crossword. You check each clue against its answer before it's printed.
+
+Say "bad" only for a real fault:
+- it states something false, or describes something other than the answer;
+- its grammar doesn't fit: the clue and the answer must match in part of speech, tense and number ("Perform in a play" is bad for ACTS, "Performs in a play" is good);
+- the answer is an abbreviation or a foreign word and nothing in the clue hints at it;
+- it makes no sense as a clue.
+
+Never fault the spelling, capitals or spaces of the answer: answers are always printed in capitals without spaces. A noun phrase can clue a name or a pair ("Original pair" is good for ADAMANDEVE).
+
+Hard, indirect, punning or very short clues are good if they're fair. Several possible answers are no fault: the crossing words decide. Give a reason of at most 15 words, then the verdict.`
+
+// review returns what is wrong with the clues, by number; good ones are left
+// out.
+func (w *Writer) review(ctx context.Context, cs []*Clue, ref string) (map[int]string, error) {
+	var b strings.Builder
+	b.WriteString("Check these clues:\n")
+	for i, c := range cs {
+		fmt.Fprintf(&b, "\n%02d. %s: %s", i+1, c.Answer, c.Text)
+		if c.Written != "" && c.Written != c.Answer {
+			fmt.Fprintf(&b, " (the answer is %q)", c.Written)
+		}
+	}
+	var out map[string]struct {
+		Reason  string `json:"reason"`
+		Verdict string `json:"verdict"`
+	}
+	err := w.ask(ctx, "review", ref, ai.Request{System: reviewSystem, Prompt: b.String(), MaxTokens: 2048,
+		Schema: oneEach(numbers(len(cs)), map[string]any{
+			"reason":  str(160),
+			"verdict": map[string]any{"type": "string", "enum": []string{"good", "bad"}}})}, &out)
+	if err != nil {
+		return nil, err
+	}
+	faults := map[int]string{}
+	for i, n := range numbers(len(cs)) {
+		v, ok := out[n]
+		if !ok {
+			return nil, fmt.Errorf("%w: clue %s not reviewed", errBadReply, n)
+		}
+		if v.Verdict != "good" {
+			faults[i+1] = "the editor says: " + strings.TrimSuffix(tidy(v.Reason), ".")
+		}
+	}
+	return faults, nil
 }
 
 func (w *Writer) ask(ctx context.Context, kind, ref string, r ai.Request, out any) error {
@@ -247,26 +345,33 @@ func (w *Writer) ask(ctx context.Context, kind, ref string, r ai.Request, out an
 		return err
 	}
 	if err := ai.DecodeJSON(reply, out); err != nil {
-		return fmt.Errorf("%w: %w", errBadReply, err)
+		// Nothing of the reader's is in here, so the end of it can be logged.
+		return fmt.Errorf("%w: %s reply of %d bytes, ending %q: %w", errBadReply, kind, len(reply), reply[max(0, len(reply)-80):], err)
 	}
 	return nil
 }
 
-var str = map[string]any{"type": "string"}
+func str(most int) map[string]any { return map[string]any{"type": "string", "maxLength": most} }
 
-// listOf is the schema of an object holding one list of objects, with every
-// field required.
-func listOf(name string, fields map[string]any) map[string]any {
-	var req []string
-	for f := range fields {
-		req = append(req, f)
+// oneEach is the schema of an object with one entry for each key, all with the
+// same fields and all required. Ollama holds the model to it, where a list
+// let gemma4:26b number its answers wrongly or go on until it was cut off.
+func oneEach(keys []string, fields map[string]any) map[string]any {
+	entry := map[string]any{"type": "object", "required": slices.Sorted(maps.Keys(fields)), "properties": fields}
+	props := map[string]any{}
+	for _, k := range keys {
+		props[k] = entry
 	}
-	return map[string]any{
-		"type":     "object",
-		"required": []string{name},
-		"properties": map[string]any{name: map[string]any{"type": "array",
-			"items": map[string]any{"type": "object", "required": req, "properties": fields}}},
+	return map[string]any{"type": "object", "required": slices.Sorted(maps.Keys(props)), "properties": props}
+}
+
+// numbers are the keys "01" to n: two digits, so that they sort in order.
+func numbers(n int) []string {
+	var out []string
+	for i := range n {
+		out = append(out, fmt.Sprintf("%02d", i+1))
 	}
+	return out
 }
 
 // letters is s as it would be written in a grid.

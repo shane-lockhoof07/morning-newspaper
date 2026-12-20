@@ -18,6 +18,7 @@
   <nav class="topnav">
     <a href="{{.Base}}/">Today</a>
     <a href="{{.Base}}/editions/">Back issues</a>
+    {{if .Puzzles}}<a href="{{.Base}}/puzzles/">Puzzles</a>{{end}}
     <a href="{{.Base}}/settings/interests">Settings</a>
     <form method="post" action="{{.Base}}/logout" class="inline"><button class="link">Sign out</button></form>
   </nav>

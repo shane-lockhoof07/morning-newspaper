@@ -13,9 +13,10 @@
 //	paper snapshot --dir /backup
 //	                           copy the database there while the app runs (what the
 //	                           nightly backup does)
-//	paper puzzle-samples [--minis 10] [--dailies 0] [--model gemma4:26b]
-//	                           write clues for sample crosswords through model-hub's
-//	                           queue and print them, to judge the model (no database)
+//	paper puzzles              make today's crosswords now, if they're turned on
+//	paper puzzle-samples [--day monday] [--minis 5] [--dailies 0] [--model gemma4:26b]
+//	                           write sample crosswords as hard as that day's through
+//	                           model-hub's queue and print them (no database)
 //	paper new-master-key       print a key for PAPER_MASTER_KEYS
 //	paper version              print the version
 //
@@ -45,6 +46,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -110,6 +112,8 @@ func main() {
 		err = createUser(log, args)
 	case "snapshot":
 		err = snapshot(log, args)
+	case "puzzles":
+		err = makePuzzles(log)
 	case "puzzle-samples":
 		err = puzzleSamples(log, args)
 	case "version":
@@ -117,7 +121,7 @@ func main() {
 	case "new-master-key":
 		fmt.Println("1:" + crypto.NewKey())
 	default:
-		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, puzzle-samples, new-master-key, version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, puzzles, puzzle-samples, new-master-key, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -235,6 +239,10 @@ func serve(log *slog.Logger) error {
 		Sessions: &auth.Sessions{DB: st.DB, IdleTTL: 30 * 24 * time.Hour, AbsoluteTTL: 90 * 24 * time.Hour,
 			Secure: env("PAPER_SECURE_COOKIES", "true") != "false", Path: base + "/"},
 	}
+	puzzles := &puzzle.Maker{Store: st, Hub: hub(log), Log: log}
+	if !demo {
+		srv.Puzzles = puzzles
+	}
 	srv.Version, srv.UpdateCommand = version, os.Getenv("PAPER_UPDATE_COMMAND")
 	if u, t := os.Getenv("PAPER_UPDATER_URL"), os.Getenv("PAPER_UPDATER_TOKEN"); u != "" && t != "" && !demo {
 		srv.Updater = updater.New(u, t)
@@ -249,7 +257,7 @@ func serve(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if !demo {
-		job := &nightly.Job{Store: st, Collect: runner, Build: builder, Log: log,
+		job := &nightly.Job{Store: st, Collect: runner, Build: builder, Log: log, Puzzles: puzzles,
 			Notify: func(ctx context.Context, userID, _ string) {
 				if err := notifier.ForUser(ctx, st, userID); err != nil {
 					log.Warn("notify", "user", userID, "err", err)
@@ -391,8 +399,17 @@ func seedDemo(st *store.Store, runner *collect.Runner, builder *edition.Builder)
 		return err
 	}
 	runner.RunAll(ctx, sources, 2)
-	_, err = builder.BuildToday(ctx, id)
-	return err
+	date, err := builder.BuildToday(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := st.SavePuzzleSettings(ctx, store.PuzzleSettings{Enabled: true}); err != nil {
+		return err
+	}
+	return st.SavePuzzle(ctx, store.Puzzle{Date: date, Kind: puzzle.Mini, Level: 1, Model: "a person",
+		Cells: "#MESHMILLEALIENGAZESSNAP#", Clues: []string{
+			"Fabric of a screen door", "Thousand, in French", "Visitor from another planet", "Looks long and steadily", "Break, as a twig",
+			"Fashion capital of Italy", "___ Doolittle, \"My Fair Lady\" flower seller", "Eight hours a night, ideally", "Egg layers", "Newsstand buys, for short"}})
 }
 
 // buildEditions makes today's paper for every active user from what has
@@ -442,16 +459,34 @@ func nightlyOnce(log *slog.Logger) error {
 		return err
 	}
 	job := &nightly.Job{Store: st, Collect: collect.NewRunner(st, log, env("PAPER_DEMO", "false") == "true"),
-		Build: &edition.Builder{Store: st, Log: log, Hub: hub(log)}, Log: log}
+		Build: &edition.Builder{Store: st, Log: log, Hub: hub(log)}, Log: log,
+		Puzzles: &puzzle.Maker{Store: st, Hub: hub(log), Log: log}}
 	return job.Run(ctx, time.Duration(sc.WaitMinutes)*time.Minute)
 }
 
-// puzzleSamples writes clues for the sample grids and prints the puzzles with
-// their answers, so a person can judge the clues. Each puzzle is printed as
-// soon as it's done.
+// makePuzzles makes today's crosswords, those there aren't any of yet.
+func makePuzzles(log *slog.Logger) error {
+	st, err := openDB(log)
+	if err != nil {
+		return err
+	}
+	defer st.DB.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), puzzle.TimeLimit)
+	defer cancel()
+	sc, err := st.Schedule(ctx)
+	if err != nil {
+		return err
+	}
+	return (&puzzle.Maker{Store: st, Hub: hub(log), Log: log}).Make(ctx, time.Now().In(sc.Location()))
+}
+
+// puzzleSamples writes crosswords from the stock and prints them with their
+// answers, so a person can judge the clues. Each is printed as soon as it's
+// done.
 func puzzleSamples(log *slog.Logger, args []string) error {
 	fs := flag.NewFlagSet("puzzle-samples", flag.ContinueOnError)
-	minis := fs.Int("minis", 10, "how many 5x5 puzzles")
+	day := fs.String("day", "monday", "the weekday whose difficulty to use")
+	minis := fs.Int("minis", 5, "how many 5x5 puzzles")
 	dailies := fs.Int("dailies", 0, "how many 15x15 puzzles")
 	model := fs.String("model", "gemma4:26b", "the model, as model-hub names it")
 	if err := fs.Parse(args); err != nil {
@@ -461,16 +496,14 @@ func puzzleSamples(log *slog.Logger, args []string) error {
 	if h == nil {
 		return errors.New("set PAPER_MODELHUB_URL and PAPER_MODELHUB_TOKEN: the clues are written through model-hub's queue")
 	}
-	ms, err := puzzle.SampleMinis()
-	if err != nil {
-		return err
+	level := puzzle.Level(0)
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(d.String(), *day) {
+			level = puzzle.LevelFor(d)
+		}
 	}
-	ds, err := puzzle.SampleDailies()
-	if err != nil {
-		return err
-	}
-	if *minis < 0 || *minis > len(ms) || *dailies < 0 || *dailies > len(ds) {
-		return fmt.Errorf("there are %d sample minis and %d dailies", len(ms), len(ds))
+	if level == 0 {
+		return errors.New("--day is a weekday, such as monday")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -478,25 +511,34 @@ func puzzleSamples(log *slog.Logger, args []string) error {
 		return &ai.Queued{Hub: h, Model: *model, Kind: kind, Ref: ref}
 	}}
 	clues, rewritten, failed, start := 0, 0, 0, time.Now()
-	for i, g := range append(ms[:*minis:*minis], ds[:*dailies]...) {
-		name := fmt.Sprintf("mini-%d", i+1)
-		if i >= *minis {
-			name = fmt.Sprintf("daily-%d", i-*minis+1)
-		}
-		t := time.Now()
-		p, err := w.Write(ctx, g, "puzzle-sample:"+name)
+	for _, k := range []struct {
+		kind string
+		n    int
+	}{{puzzle.Mini, *minis}, {puzzle.Daily, *dailies}} {
+		stock, err := puzzle.Stock(k.kind, level)
 		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return err
 		}
-		for _, c := range p.Clues {
-			clues++
-			if c.Problem != "" {
-				failed++
-			} else if c.Attempts > 1 {
-				rewritten++
+		for i := range min(k.n, len(stock)) {
+			g, err := puzzle.ParseGrid(stock[rand.IntN(len(stock))])
+			if err != nil {
+				return err
 			}
+			name, t := fmt.Sprintf("%s-%s-%d", *day, k.kind, i+1), time.Now()
+			p, err := w.Write(ctx, g, level, "puzzle-sample:"+name)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			for _, c := range p.Clues {
+				clues++
+				if c.Problem != "" {
+					failed++
+				} else if c.Attempts > 1 {
+					rewritten++
+				}
+			}
+			fmt.Printf("=== %s (%s)\n%s\n", name, time.Since(t).Round(time.Second), p.Text())
 		}
-		fmt.Printf("=== %s (%s)\n%s\n", name, time.Since(t).Round(time.Second), p.Text())
 	}
 	fmt.Printf("%d clues in %s with %s: %d passed first time, %d after a rewrite, %d failed (marked **)\n",
 		clues, time.Since(start).Round(time.Second), *model, clues-rewritten-failed, rewritten, failed)

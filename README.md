@@ -160,6 +160,20 @@ register. Two things matter:
 Then each reader presses **Connect Google**. Access is read-only, and **Disconnect** deletes
 everything the paper collected from it.
 
+## Puzzles (optional)
+
+*Settings › AI › Puzzles* turns on a mini (5 by 5) and a daily (15 by 15) crossword every night.
+Monday's are the easiest and Saturday's the hardest; Sunday's are about as hard as Thursday's.
+
+The filled grids ship with the app, about three years of them, in
+[`internal/puzzle/grids`](internal/puzzle/grids); [`cmd/makegrids`](cmd/makegrids) makes more. Your
+model only writes the clues. Each clue is then checked: the model has to solve it without seeing the
+answer, and review its facts and grammar. A puzzle with a clue that fails isn't printed. Use the
+biggest model you can run for it, such as `gemma4:26b`; it all happens after the papers are written.
+
+With a [model-hub](https://github.com/shane-lockhoof07/model-hub) set up, the calls go through its
+queue.
+
 ## Workout Tracker (optional)
 
 1. In Workout Tracker, open *Account › Connected apps* and create a token.
@@ -215,7 +229,8 @@ paper collect          fetch every enabled source now
 paper edition          make today's paper from what was collected
 paper create-user      add a user from the terminal
 paper snapshot         copy the database while the app runs (--dir DIRECTORY)
-paper puzzle-samples   write clues for sample crosswords through model-hub and print them
+paper puzzles          make today's crosswords now, if they're turned on
+paper puzzle-samples   write sample crosswords through model-hub and print them
 paper new-master-key   print a key for PAPER_MASTER_KEYS
 paper migrate          apply database migrations and exit
 paper version          print the version
@@ -225,6 +240,10 @@ The few settings that can't be made in the browser are environment variables, li
 top of [`cmd/paper/main.go`](cmd/paper/main.go).
 
 ## Credits
+
+The crossword grids are made from the
+[Crossword Nexus Collaborative Word List](https://github.com/Crossword-Nexus/collaborative-word-list)
+(MIT).
 
 Inspired by [kobo-morning-paper](https://github.com/jstriblet/kobo-morning-paper), a morning
 paper for e-ink built the same way: a home server that reads the news for you overnight.

@@ -658,6 +658,14 @@ type Schedule struct {
 	WaitMinutes int
 }
 
+// Location is the schedule's time zone.
+func (sc Schedule) Location() *time.Location {
+	if loc, err := time.LoadLocation(sc.Timezone); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
 // DefaultSchedule makes papers at 05:00, waiting up to an hour for the AI.
 // DefaultSchedule is used until an admin saves one: early morning in the
 // server's own time zone (TZ), or UTC without one.

@@ -5,12 +5,14 @@ package nightly
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
 	"ai-newspaper/internal/collect"
 	"ai-newspaper/internal/edition"
+	"ai-newspaper/internal/puzzle"
 	"ai-newspaper/internal/store"
 )
 
@@ -21,6 +23,8 @@ type Job struct {
 	Log     *slog.Logger
 	// Notify, if set, is called for each reader whose paper is done.
 	Notify func(ctx context.Context, userID, date string)
+	// Puzzles, if set, makes the day's crosswords after the papers.
+	Puzzles *puzzle.Maker
 }
 
 // Run gathers, prunes and writes. wait is how long to wait for the AI
@@ -74,6 +78,18 @@ func (j *Job) Run(ctx context.Context, wait time.Duration) error {
 			j.Log.Warn("learned note", "user", u, "err", err)
 		} else {
 			j.Log.Info("learned note rewritten", "user", u)
+		}
+	}
+	// Last, so that no reader waits for them.
+	if j.Puzzles != nil {
+		if sc, err := j.Store.Schedule(ctx); err != nil {
+			j.Log.Error("puzzles", "err", err)
+		} else {
+			pctx, cancel := context.WithTimeout(ctx, puzzle.TimeLimit)
+			if err := j.Puzzles.Make(pctx, start.In(sc.Location())); err != nil && !errors.Is(err, puzzle.ErrOff) {
+				j.Log.Error("puzzles", "err", err)
+			}
+			cancel()
 		}
 	}
 	j.Build.ReleaseBigModel(ctx)

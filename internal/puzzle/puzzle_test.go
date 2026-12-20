@@ -5,27 +5,47 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-newspaper/internal/ai"
+	"ai-newspaper/internal/db"
+	"ai-newspaper/internal/store"
 )
 
-func TestSampleGrids(t *testing.T) {
-	minis, err := SampleMinis()
-	if err != nil || len(minis) != 10 {
-		t.Fatalf("%d minis, %v", len(minis), err)
+func TestStock(t *testing.T) {
+	for _, kind := range []string{Mini, Daily} {
+		for level := Level(1); level <= 6; level += 2 {
+			seen := map[string]bool{} // two levels may share one
+			lines, err := Stock(kind, level)
+			if err != nil || len(lines) < 300 {
+				t.Fatalf("%s %d: %d grids, %v", kind, level, len(lines), err)
+			}
+			for _, l := range lines {
+				g, err := ParseGrid(l)
+				if err != nil || g.Size != Size(kind) || seen[l] {
+					t.Fatalf("%s %d: %s: %v (repeated: %v)", kind, level, l, err, seen[l])
+				}
+				seen[l] = true
+			}
+		}
 	}
-	n := 0
-	for _, g := range minis {
-		n += len(g.Entries())
+}
+
+func TestTheWeekGetsHarder(t *testing.T) {
+	for d := time.Tuesday; d <= time.Saturday; d++ {
+		if LevelFor(d) <= LevelFor(d-1) {
+			t.Errorf("%s isn't harder than the day before", d)
+		}
 	}
-	if n != 100 {
-		t.Errorf("%d answers in the minis", n)
+	if l := LevelFor(time.Sunday); l != LevelFor(time.Thursday) || l.style() == "" {
+		t.Errorf("Sunday is %d", l)
 	}
-	dailies, err := SampleDailies()
-	if err != nil || len(dailies) != 1 || dailies[0].Size != 15 {
-		t.Fatalf("dailies %v %v", dailies, err)
+	if pattern("BANKS", 0) != "B____" || pattern("BANKS", 1) != "B_N_S" || pattern("BANKS", 2) != "B_NK_" {
+		t.Error("patterns")
 	}
 }
 
@@ -84,6 +104,7 @@ func TestTidy(t *testing.T) {
 
 // fakeModel answers each call with the next function; the last one repeats.
 type fakeModel struct {
+	faults  string // the review finds fault with this answer
 	kinds   []string
 	prompts []string
 	answer  func(kind string, call int, prompt string) (string, error)
@@ -97,6 +118,18 @@ type fakeCall struct {
 func (f fakeCall) Provider() string { return "local" }
 func (f fakeCall) Name() string     { return "fake" }
 func (f fakeCall) Generate(_ context.Context, r ai.Request) (string, error) {
+	if f.kind == "review" {
+		m := map[string]any{}
+		for i, line := range strings.Split(r.Prompt, "\n")[2:] {
+			v := "good"
+			if f.faults != "" && strings.Contains(line, " "+f.faults+":") {
+				v = "bad"
+			}
+			m[fmt.Sprintf("%02d", i+1)] = map[string]string{"reason": "Wrong tense.", "verdict": v}
+		}
+		b, _ := json.Marshal(m)
+		return string(b), nil
+	}
 	f.kinds, f.prompts = append(f.kinds, f.kind), append(f.prompts, r.Prompt)
 	return f.answer(f.kind, len(f.kinds), r.Prompt)
 }
@@ -109,11 +142,21 @@ var testGrid = Grid{Size: 3, Cells: "ABCDEFGHI"} // ABC DEF GHI, ADG BEH CFI
 var testAnswers = []string{"ABC", "DEF", "GHI", "ADG", "BEH", "CFI"}
 
 func cluesFor(clue func(string) string) string {
-	var l []map[string]string
+	m := map[string]any{}
 	for _, a := range testAnswers {
-		l = append(l, map[string]string{"answer": strings.ToLower(a), "clue": clue(a)})
+		m[a] = map[string]string{"as_written": strings.ToLower(a), "clue": clue(a)}
 	}
-	b, _ := json.Marshal(map[string]any{"clues": l})
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// guess is a solver's reply: one guess for each clue, in order.
+func guess(guesses ...string) string {
+	m := map[string]any{}
+	for i, n := range numbers(len(guesses)) {
+		m[n] = map[string]any{"guesses": []string{guesses[i]}}
+	}
+	b, _ := json.Marshal(m)
 	return string(b)
 }
 
@@ -121,7 +164,7 @@ func TestWriteRetriesOnlyWhatFailed(t *testing.T) {
 	f := &fakeModel{answer: func(kind string, call int, prompt string) (string, error) {
 		if kind == "clue" {
 			if call > 1 {
-				return `{"clues":[{"answer":"GHI","clue":"Second try"},{"answer":"DEF","clue":"Second go"}]}`, nil
+				return `{"GHI":{"clue":"Second try"},"DEF":{"clue":"Second go"}}`, nil
 			}
 			// DEF's clue gives the answer away, so it never reaches the solver.
 			return cluesFor(func(a string) string {
@@ -135,11 +178,11 @@ func TestWriteRetriesOnlyWhatFailed(t *testing.T) {
 			t.Errorf("the solver was shown an answer:\n%s", prompt)
 		}
 		if call == 2 { // ABC, GHI, ADG, BEH, CFI: GHI is missed
-			return `{"answers":[{"clue_number":1,"guesses":["xyz","a.b.c."]},{"clue_number":2,"guesses":["GOT"]},{"clue_number":3,"guesses":["ADG"]},{"clue_number":4,"guesses":["BEH"]},{"clue_number":5,"guesses":["CFI"]}]}`, nil
+			return guess("a.b.c.", "GOT", "ADG", "BEH", "CFI"), nil
 		}
-		return `{"answers":[{"clue_number":1,"guesses":["DEF"]},{"clue_number":2,"guesses":["GHI"]}]}`, nil
+		return guess("DEF", "GHI"), nil
 	}}
-	p, err := f.writer().Write(context.Background(), testGrid, "r")
+	p, err := f.writer().Write(context.Background(), testGrid, 1, "r")
 	if err != nil || p.Problems() != 0 {
 		t.Fatalf("%v\n%s", err, p.Text())
 	}
@@ -161,11 +204,11 @@ func TestWriteFlagsWhatNeverWorks(t *testing.T) {
 		}
 		return "not json", nil
 	}}
-	p, err := f.writer().Write(context.Background(), testGrid, "r")
+	p, err := f.writer().Write(context.Background(), testGrid, 1, "r")
 	if err != nil || p.Problems() != 6 || len(f.kinds) != 3*maxAttempts {
 		t.Errorf("%v, %d problems, %d calls", err, p.Problems(), len(f.kinds))
 	}
-	if !strings.Contains(p.Text(), "** not checked by solving") {
+	if !strings.Contains(p.Text(), "** not checked") {
 		t.Error(p.Text())
 	}
 }
@@ -174,30 +217,111 @@ func TestWriteStopsWhenTheModelIsAway(t *testing.T) {
 	f := &fakeModel{answer: func(string, int, string) (string, error) {
 		return "", fmt.Errorf("%w: asleep", ai.ErrUnavailable)
 	}}
-	if _, err := f.writer().Write(context.Background(), testGrid, "r"); !errors.Is(err, ai.ErrUnavailable) || len(f.kinds) != 1 {
+	if _, err := f.writer().Write(context.Background(), testGrid, 1, "r"); !errors.Is(err, ai.ErrUnavailable) || len(f.kinds) != 1 {
 		t.Errorf("%v after %d calls", err, len(f.kinds))
 	}
 }
 
-func TestMisnumberedGuessesDontCountAgainstTheClues(t *testing.T) {
-	// The first solve numbers every answer 3, its number of letters.
+func TestAnUnusableReplyIsAskedForAgain(t *testing.T) {
 	f := &fakeModel{answer: func(kind string, call int, _ string) (string, error) {
+		switch {
+		case call == 1:
+			return "", &ai.StatusError{Who: "model-hub", Msg: "timed out"}
+		case kind == "clue":
+			return cluesFor(func(string) string { return "Fine" }), nil
+		case call == 3:
+			return guess("ABC"), nil // the others are missing
+		}
+		return guess(testAnswers...), nil
+	}}
+	p, err := f.writer().Write(context.Background(), testGrid, 1, "r")
+	if got := strings.Join(f.kinds, " "); err != nil || p.Problems() != 0 || got != "clue clue solve solve" || p.Clues[0].Attempts != 1 {
+		t.Errorf("%v, calls %s\n%s", err, got, p.Text())
+	}
+}
+
+func TestTheEditorCanRejectAClue(t *testing.T) {
+	f := &fakeModel{faults: "ABC"}
+	f.answer = func(kind string, call int, _ string) (string, error) {
 		if kind == "clue" {
 			return cluesFor(func(string) string { return "Fine" }), nil
 		}
-		var l []map[string]any
-		for i, a := range testAnswers {
-			n := i + 1
-			if call == 2 {
-				n = 3
-			}
-			l = append(l, map[string]any{"clue_number": n, "guesses": []string{a}})
+		if call == 2 {
+			return guess(testAnswers...), nil
 		}
-		b, _ := json.Marshal(map[string]any{"answers": l})
-		return string(b), nil
-	}}
-	p, err := f.writer().Write(context.Background(), testGrid, "r")
-	if got := strings.Join(f.kinds, " "); err != nil || p.Problems() != 0 || got != "clue solve solve" {
-		t.Errorf("%v, calls %s\n%s", err, got, p.Text())
+		return guess("ABC"), nil // only the rejected clue comes back
+	}
+	p, err := f.writer().Write(context.Background(), testGrid, 6, "r")
+	if err != nil || p.Problems() != 1 || p.Clues[0].Problem != "the editor says: Wrong tense" {
+		t.Errorf("%v\n%s", err, p.Text())
+	}
+}
+
+// TestMaker runs a whole night against a model that solves everything it
+// wrote: one mini and one daily, once, and never a puzzle with a bad clue.
+func TestMaker(t *testing.T) {
+	ctx := context.Background()
+	conn, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := db.Migrate(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: conn}
+	var answers []string
+	calls, honest := 0, false
+	m := &Maker{Store: st, Log: slog.New(slog.DiscardHandler)}
+	m.Model = func(kind, _ string) ai.Model {
+		f := &fakeModel{answer: func(kind string, _ int, prompt string) (string, error) {
+			calls++
+			if kind == "clue" {
+				m := map[string]any{}
+				answers = nil
+				_, list, _ := strings.Cut(prompt, "answers:\n\n")
+				for _, line := range strings.Split(list, "\n") {
+					a, _, _ := strings.Cut(line, " ")
+					answers = append(answers, a)
+					m[a] = map[string]string{"clue": "Hm"}
+				}
+				b, _ := json.Marshal(m)
+				return string(b), nil
+			}
+			if !honest {
+				return guess(make([]string, len(answers))...), nil
+			}
+			return guess(answers...), nil
+		}}
+		return fakeCall{f, kind}
+	}
+	monday := time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)
+	if err := m.Make(ctx, monday); !errors.Is(err, ErrOff) {
+		t.Fatalf("off: %v", err)
+	}
+	st.SavePuzzleSettings(ctx, store.PuzzleSettings{Enabled: true})
+	if err := m.Make(ctx, monday); err == nil {
+		t.Fatal("nothing solvable: want an error")
+	}
+	if ps, _ := st.PuzzlesFor(ctx, "u", "", 9); len(ps) != 0 {
+		t.Fatalf("printed puzzles with bad clues: %v", ps)
+	}
+	honest = true
+	if err := m.Make(ctx, monday); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := st.PuzzlesFor(ctx, "u", "", 9)
+	if err != nil || len(ps) != 2 || ps[0].Kind != Mini || ps[1].Kind != Daily || ps[0].Level != 1 || ps[0].Date != "2026-12-21" {
+		t.Fatalf("%v %+v", err, ps)
+	}
+	for _, p := range ps {
+		g, _ := ParseGrid(p.Cells)
+		if len(p.Clues) != len(g.Entries()) {
+			t.Errorf("%s: %d clues", p.Kind, len(p.Clues))
+		}
+	}
+	calls = 0
+	if err := m.Make(ctx, monday); err != nil || calls != 0 {
+		t.Errorf("made them again: %v, %d calls", err, calls)
 	}
 }

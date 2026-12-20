@@ -2,6 +2,8 @@
 //
 // No page needs JavaScript: forms post and redirect. That keeps the reader
 // usable on e-ink devices and old browsers, and lets the CSP forbid scripts.
+// Only a crossword's page has a script, for typing in the grid; it works
+// without it.
 package web
 
 import (
@@ -66,6 +68,8 @@ type Server struct {
 	// GoogleClient and GoogleEndpoints reach Google (zero endpoints: the real ones).
 	GoogleClient    *http.Client
 	GoogleEndpoints google.Endpoints
+	// Puzzles makes the crosswords on demand; nil hides the button.
+	Puzzles PuzzleMaker
 	// Version is this build's version, for Settings › Updates.
 	Version string
 	// Updater looks for new releases and installs them; nil shows how to
@@ -105,7 +109,7 @@ func (s *Server) Handler() (http.Handler, error) {
 		},
 	}
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"setup", "login", "home", "settings", "edition", "editions"} {
+	for _, name := range []string{"setup", "login", "home", "settings", "edition", "editions", "puzzles", "puzzle"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -143,6 +147,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("GET /editions/{date}", s.signedIn(s.editionPage))
 	route("POST /editions/build", s.signedIn(s.buildNow))
 	route("POST /editions/{date}/regenerate", s.signedIn(s.regenerate))
+	route("GET /puzzles/{$}", s.signedIn(s.puzzleList))
+	route("POST /puzzles/make", s.signedIn(s.adminOnly(s.makePuzzles)))
+	route("GET /puzzles/{date}/{kind}", s.signedIn(s.puzzlePage))
+	route("POST /puzzles/{date}/{kind}", s.signedIn(s.playPuzzle))
+	route("POST /settings/puzzles", s.signedIn(s.adminOnly(s.savePuzzleSettings)))
 	route("GET /eink/{$}", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/eink", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/epub", s.signedIn(s.epubDownload))
@@ -301,6 +310,8 @@ type view struct {
 	Error  string
 	Notice string
 	Today  string
+	// Puzzles shows their link in the navigation.
+	Puzzles bool
 	// Dateline replaces today's date in the masthead (an edition's own date).
 	Dateline string
 	Refresh  int // seconds; reloads the page while something is being written
@@ -309,6 +320,10 @@ type view struct {
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, status int, v view) {
 	v.Base, v.Demo, v.User = s.Base, s.Demo, userFrom(r.Context())
+	if v.User != nil {
+		set, err := s.Store.PuzzleSettings(r.Context())
+		v.Puzzles = err == nil && set.Enabled
+	}
 	v.Today = time.Now().Format("Monday, January 2, 2006")
 	if v.Dateline != "" {
 		v.Today = v.Dateline

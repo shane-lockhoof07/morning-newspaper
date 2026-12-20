@@ -1,0 +1,31 @@
+{{define "content"}}
+{{$b := .Base}}{{$p := .Data}}
+<h1 class="puzzle-title">{{$p.Name}} <span class="hint">{{$p.DateLabel}} · {{$p.Level}}</span></h1>
+<p class="msg notice{{if not $p.Solved}} hidden{{end}}" id="solved" role="status">{{if $p.Revealed}}Finished, with some letters shown.{{else}}<strong>Solved!</strong> Every letter is right.{{end}}</p>
+{{if and $p.Checked (not $p.Solved)}}<p class="msg {{if $p.Wrong}}error{{else}}notice{{end}}" role="status">{{if $p.Wrong}}{{$p.Wrong}} wrong letter{{if ne $p.Wrong 1}}s{{end}}, marked below.{{else}}Everything so far is right.{{end}}</p>
+{{else if and $p.Full (not $p.Solved)}}<p class="msg notice" role="status">Every square is filled, but something isn't right yet.</p>{{end}}
+<form method="post" action="{{$b}}/puzzles/{{$p.Date}}/{{$p.Kind}}" class="puzzle {{$p.Kind}}" id="puzzle" autocomplete="off">
+  <button name="do" value="save" class="hidden" tabindex="-1" aria-hidden="true">Save</button>
+  <input type="hidden" name="word" value="">
+  <div class="puzzle-board">
+    <p class="current-clue hidden" id="current-clue" aria-live="polite"></p>
+    <table class="xw" aria-label="Crossword grid">{{range $p.Rows}}
+      <tr>{{range .}}{{if .Black}}<td class="black"></td>{{else}}<td{{if .Wrong}} class="wrong"{{end}}>{{if .Num}}<span class="num">{{.Num}}</span>{{end}}<input name="c{{.Index}}" value="{{.Letter}}" maxlength="1" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Row {{.Row}}, column {{.Col}}"></td>{{end}}{{end}}</tr>{{end}}
+    </table>
+    <div class="puzzle-buttons">
+      <button name="do" value="save" id="save">Save</button>
+      <button name="do" value="check" class="secondary">Check</button>
+      <button name="do" value="word" class="secondary hidden" id="show-word">Show this word</button>
+    </div>
+  </div>
+  <div class="clues">
+    <section><h2>Across</h2><ol>{{range $p.Across}}<li data-cells="{{.Cells}}" data-id="{{.ID}}"><b>{{.Num}}</b> <span>{{.Text}}</span></li>{{end}}</ol></section>
+    <section><h2>Down</h2><ol>{{range $p.Down}}<li data-cells="{{.Cells}}" data-id="{{.ID}}"><b>{{.Num}}</b> <span>{{.Text}}</span></li>{{end}}</ol></section>
+  </div>
+  <details class="puzzle-more"><summary>Give up or start again</summary>
+    <button name="do" value="reveal" class="link">Show the whole solution</button> ·
+    <button name="do" value="clear" class="link danger">Clear the grid</button></details>
+</form>
+<p class="writers">Clues by {{$p.Model}}. They're checked, but an odd one can slip through. <a href="{{$b}}/puzzles/">All puzzles</a></p>
+<script src="{{asset $b "puzzle.js"}}" defer></script>
+{{end}}

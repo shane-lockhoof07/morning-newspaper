@@ -4,7 +4,6 @@
 package puzzle
 
 import (
-	_ "embed"
 	"fmt"
 	"strings"
 )
@@ -104,24 +103,16 @@ func (g Grid) run(r, c, dr, dc int) string {
 	return string(b)
 }
 
-//go:embed grids/sample-mini.txt
-var sampleMini string
+// The two puzzles of a day.
+const (
+	Mini  = "mini"
+	Daily = "daily"
+)
 
-//go:embed grids/sample-daily.txt
-var sampleDaily string
-
-// SampleMinis and SampleDailies are a few finished grids for trying out clues.
-func SampleMinis() ([]Grid, error)   { return parseAll(sampleMini) }
-func SampleDailies() ([]Grid, error) { return parseAll(sampleDaily) }
-
-func parseAll(s string) ([]Grid, error) {
-	var out []Grid
-	for i, line := range strings.Fields(s) {
-		g, err := ParseGrid(line)
-		if err != nil {
-			return nil, fmt.Errorf("grid %d: %w", i+1, err)
-		}
-		out = append(out, g)
+// Size is how many squares wide a kind of puzzle is.
+func Size(kind string) int {
+	if kind == Mini {
+		return 5
 	}
-	return out, nil
+	return 15
 }
