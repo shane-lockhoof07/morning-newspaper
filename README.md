@@ -181,6 +181,12 @@ puzzle with a clue that fails isn't printed. Use the biggest model you can run f
 `gemma4:26b`; it all happens after the papers are written, and a daily can take an hour. With a
 [model-hub](https://github.com/shane-lockhoof07/model-hub) set up, the calls go through its queue.
 
+Each reader solves them on their own. They can play in the browser, where the grid saves as you
+type, or on the e-reader page, which has them just before the full stories as plain forms (tap a
+square, type, then Save or Check) that work on an old e-reader through its link. *Print both on one
+page* on the Puzzles page sets the day's two on a sheet of Letter paper, with blank grids.
+Long clues carry onto the back.
+
 ## Workout Tracker (optional)
 
 1. In Workout Tracker, open *Account › Connected apps* and create a token.

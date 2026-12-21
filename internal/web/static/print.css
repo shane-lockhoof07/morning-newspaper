@@ -1,0 +1,50 @@
+/* The day's crosswords on one sheet of Letter paper (A4 works too): the
+   daily's grid with the mini beside it, then the daily's clues in three
+   columns. On screen it looks like the sheet, with a toolbar above. */
+@page { size: letter portrait; margin: 0.4in; }
+
+html { background: #ddd; color: #000; }
+body { margin: 0; font: 8.2pt/1.17 Georgia, "Times New Roman", serif; }
+.hidden { display: none; }
+
+.toolbar { max-width: 7.7in; margin: 1em auto; padding: 0 .2in; font: 11pt/1.4 system-ui, sans-serif; }
+.toolbar button { font: inherit; font-weight: bold; padding: .4em 1.4em; margin-right: 1em; cursor: pointer; }
+.toolbar a { margin-left: 1em; color: #000; }
+
+.sheet { box-sizing: border-box; width: 8.5in; min-height: 11in; margin: 0 auto 2em; padding: 0.4in; background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+
+header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5pt solid #000;
+  padding-bottom: 2pt; margin-bottom: 7pt; }
+header .name { font-size: 14pt; font-weight: bold; }
+header .date { font-size: 8pt; text-transform: uppercase; letter-spacing: .12em; }
+
+h2 { font-size: 10.5pt; margin: 0 0 3pt; }
+h2 .level { font-weight: normal; font-size: 8pt; text-transform: uppercase; letter-spacing: .08em; }
+h3 { font-size: 7.6pt; text-transform: uppercase; letter-spacing: .12em; margin: 5pt 0 1pt; break-after: avoid; }
+ol { list-style: none; margin: 0; padding: 0; }
+li { margin: 0 0 .6pt; padding-left: 1.6em; text-indent: -1.6em; break-inside: avoid; }
+li b { display: inline-block; min-width: 1.6em; text-indent: 0; }
+.credit { font-size: 7pt; color: #333; margin: 4pt 0 0; }
+.grid { display: block; width: 100%; height: auto; }
+
+.top { display: flex; gap: 0.22in; align-items: flex-start; }
+.main-grid { flex: 0 0 4.4in; }
+.side { flex: 1; min-width: 0; }
+.mini-grid { width: 1.55in; margin: 2pt 0 2pt; }
+/* With only the mini, its grid is bigger. */
+.top .side:first-child .mini-grid { width: 3in; }
+
+.daily { margin-top: 6pt; }
+.columns { columns: 3; column-gap: 0.22in; }
+.columns h3:first-child { margin-top: 0; }
+
+/* A day of long clues: smaller type, so that most still fit on one sheet. */
+.dense { font-size: 7.5pt; line-height: 1.14; }
+.dense .main-grid { flex-basis: 4.1in; }
+
+@media print {
+  html, body { background: #fff; }
+  .toolbar { display: none; }
+  .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+}

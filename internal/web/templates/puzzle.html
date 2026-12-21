@@ -28,7 +28,7 @@
     <button name="do" value="clear" class="link danger">Clear the grid</button></details>
 </form>
 {{if $p.Link}}<p class="writers">Published free on <a href="{{$p.Link}}" rel="noopener">Crosshare</a>, where you can thank the
-  constructor or solve it there. <a href="{{$b}}/puzzles/">All puzzles</a></p>
-{{else}}<p class="writers">Clues by {{$p.Model}}. They're checked, but an odd one can slip through. <a href="{{$b}}/puzzles/">All puzzles</a></p>{{end}}
+  constructor or solve it there. <a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>
+{{else}}<p class="writers">Clues by {{$p.Model}}. They're checked, but an odd one can slip through. <a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>{{end}}
 <script src="{{asset $b "puzzle.js"}}" defer></script>
 {{end}}

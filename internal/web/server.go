@@ -122,6 +122,11 @@ func (s *Server) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	s.pages["eink"] = eink
+	printPage, err := template.New("print.html").Funcs(funcs).ParseFS(templateFS, "templates/print.html")
+	if err != nil {
+		return nil, err
+	}
+	s.pages["print"] = printPage
 	s.loginByIP = &auth.Window{Limit: 20, Span: 15 * time.Minute}
 	s.loginByUser = &auth.Window{Limit: 8, Span: 15 * time.Minute}
 
@@ -155,17 +160,20 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("POST /editions/{date}/regenerate", s.signedIn(s.regenerate))
 	route("GET /puzzles/{$}", s.signedIn(s.puzzleList))
 	route("POST /puzzles/make", s.signedIn(s.adminOnly(s.makePuzzles)))
+	route("GET /puzzles/{date}/print", s.signedIn(s.printPuzzles))
 	route("GET /puzzles/{date}/{kind}", s.signedIn(s.puzzlePage))
 	route("POST /puzzles/{date}/{kind}", s.signedIn(s.playPuzzle))
 	route("POST /settings/puzzles", s.signedIn(s.adminOnly(s.savePuzzleSettings)))
 	route("GET /eink/{$}", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/eink", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/epub", s.signedIn(s.epubDownload))
-	// An e-reader's private link: no sign-in, only these two pages.
+	// An e-reader's private link: no sign-in, only the e-reader page, its
+	// e-book and pictures, and saving the reader's crossword moves.
 	route("GET /r/{token}/{$}", s.readerLinked(s.einkPage))
 	route("GET /r/{token}/editions/{date}/epub", s.readerLinked(s.epubDownload))
 	route("GET /r/{token}/img/{id}", s.readerLinked(s.articleImageBW))
 	route("GET /r/{token}/pictures/{kind}", s.readerLinked(s.servePicture))
+	route("POST /r/{token}/puzzles/{date}/{kind}", s.readerLinked(s.playPuzzle))
 	route("POST /articles/{id}/rate", s.signedIn(s.rate))
 	route("POST /articles/{id}/hide-sender", s.signedIn(s.hideSender))
 	route("POST /settings/google/mail", s.signedIn(s.saveMailNote))

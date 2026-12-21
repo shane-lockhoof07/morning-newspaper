@@ -10,6 +10,7 @@
   <ul class="puzzle-links">{{range .Puzzles}}
     <li><a href="{{$b}}/puzzles/{{.Date}}/{{.Kind}}">{{.Name}}</a> <span class="hint">{{.Level}}{{with .State}} · {{.}}{{end}}</span></li>{{end}}
   </ul>
+  <p class="hint"><a href="{{$b}}/puzzles/{{.Date}}/print">Print {{if eq (len .Puzzles) 1}}it{{else}}both{{end}} on one page</a></p>
 </section>
 {{else}}
 {{if $d.Enabled}}<p>The first mini and daily crossword come with your next paper.</p>

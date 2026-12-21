@@ -12,13 +12,43 @@
 <body>
 {{with .Cover}}<div class="cover"><img src="{{.}}" alt=""></div>{{end}}
 <header>{{with .Masthead}}<img class="masthead" src="{{.}}" alt="The Morning Edition">{{else}}<div class="name">The Morning Edition</div>{{end}}<div class="date">{{.Date}}</div>
-  <nav><a href="{{.EpubURL}}">Download as an e-book</a>{{with .FullURL}} · <a href="{{.}}">Full version</a>{{end}}</nav></header>
+  <nav><a href="{{.EpubURL}}">Download as an e-book</a>{{if .Puzzles}} · <a href="#puzzles">Puzzles</a>{{end}}{{with .FullURL}} · <a href="{{.}}">Full version</a>{{end}}</nav></header>
 {{if not .Chapters}}<p>Nothing to print today.</p>{{end}}
 {{range .Chapters}}
+{{if eq .File "stories"}}{{template "puzzles" $}}{{end}}
 <section><h1>{{.Title}}</h1>
 {{.Body}}
 </section>
 {{end}}
+{{if not .StoriesAt}}{{template "puzzles" .}}{{end}}
 </body>
 </html>
 {{end}}
+
+{{/* The day's crosswords as plain forms: tap a square, type, and press Save
+   or Check. Old e-reader browsers run no script, so nothing here needs one. */}}
+{{define "puzzles"}}{{if .Puzzles}}{{$top := .}}
+<section id="puzzles"><h1>Puzzles</h1>
+{{range .Puzzles}}
+<div class="xw-puzzle" id="{{.Kind}}">
+<h2>{{.Name}} <span class="by">{{.Level}}</span></h2>
+{{if .Link}}<p class="by">{{with .Title}}<cite>{{.}}</cite>, by{{else}}By{{end}} {{or .Author "a Crosshare constructor"}}, from Crosshare</p>{{end}}
+{{if .Solved}}<p><strong>{{if .Revealed}}Finished, with some letters shown.{{else}}Solved! Every letter is right.{{end}}</strong></p>
+{{else if .Checked}}<p><strong>{{if .Wrong}}{{.Wrong}} wrong letter{{if ne .Wrong 1}}s{{end}}, struck through.{{else}}Everything so far is right.{{end}}</strong></p>
+{{else if .Full}}<p><strong>Every square is filled, but something isn't right yet.</strong></p>{{end}}
+<form method="post" action="{{$top.PuzzleURL}}{{.Date}}/{{.Kind}}" autocomplete="off">
+{{with $top.Edition}}<input type="hidden" name="from" value="eink"><input type="hidden" name="edition" value="{{.}}">{{end}}
+<table class="xw xw-{{.Kind}}">{{range .Rows}}
+<tr>{{range .}}{{if .Black}}<td class="black"></td>{{else}}<td{{if .Wrong}} class="wrong"{{end}}>{{if .Num}}<span class="num">{{.Num}}</span>{{end}}<input name="c{{.Index}}" value="{{.Letter}}" maxlength="1" size="1" autocapitalize="characters" autocorrect="off" spellcheck="false"></td>{{end}}{{end}}</tr>{{end}}
+</table>
+<p class="xw-buttons"><button name="do" value="save">Save</button> <button name="do" value="check">Check</button></p>
+<h3>Across</h3>
+<ul class="clues">{{range .Across}}<li><b>{{.Num}}</b> {{.Text}}</li>{{end}}</ul>
+<h3>Down</h3>
+<ul class="clues">{{range .Down}}<li><b>{{.Num}}</b> {{.Text}}</li>{{end}}</ul>
+<p class="by"><button name="do" value="save">Save</button> · <button name="do" value="reveal" class="link">Show the solution</button></p>
+</form>
+</div>
+{{end}}
+</section>
+{{end}}{{end}}
