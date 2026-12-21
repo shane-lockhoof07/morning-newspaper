@@ -12,7 +12,7 @@
 
   {{range $d.Interests}}{{$row := .}}
   <details class="add interest"{{if .Open}} open{{end}}>
-    <summary><strong>{{.Name}}</strong> <span class="hint">{{weightLabel .Weight}}{{if not .Enabled}} · paused{{end}}{{if eq .LastStatus "error"}} · <span class="bad">last search failed</span>{{end}}{{with index .Config "description"}} · {{.}}{{end}}</span></summary>
+    <summary><strong>{{.Name}}</strong> <span class="hint">{{weightLabel .Weight}}{{if eq (index .Config "reach") "week"}} · from the last week{{end}}{{if not .Enabled}} · paused{{end}}{{if eq .LastStatus "error"}} · <span class="bad">last search failed</span>{{end}}{{with index .Config "description"}} · {{.}}{{end}}</span></summary>
     <form method="post" action="{{$b}}/settings/interests/{{.ID}}" class="stack">
       <label>Name <span class="hint">also its section in the paper</span>
         <input name="name" required maxlength="60" value="{{.EditName}}"></label>
@@ -25,6 +25,8 @@
         <label>News from <select name="region">{{range regions}}<option value="{{.Code}}"{{if eq $row.Region .Code}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
         <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq (weightLabel $row.Weight) .Label}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       </div>
+      <label>Looks for <span class="hint">listings and events stay worth reading for a week, and each is printed once</span>
+        <select name="reach">{{range reaches}}<option value="{{.Value}}"{{if eq $row.Reach .Value}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       <button>Save {{.Name}}</button>
     </form>
     <p class="hint">{{if .LastRunAt}}{{if eq .LastStatus "ok"}}{{.ItemCount}} stor{{if eq .ItemCount 1}}y{{else}}ies{{end}} found lately{{with .LatestItem}}; the newest: <em>{{.}}</em>{{end}}{{else}}<span class="bad">The last search failed</span>: {{.LastError}}{{end}}{{else}}Not searched yet{{end}}</p>
@@ -57,6 +59,8 @@
         <label>News from <select name="region">{{range regions}}<option value="{{.Code}}"{{if eq (index $a "region") .Code}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
         <label>Amount <select name="weight">{{range weights}}<option value="{{.Value}}"{{if eq .Label "Normal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       </div>
+      <label>Looks for <span class="hint">listings and events stay worth reading for a week, and each is printed once</span>
+        <select name="reach">{{range reaches}}<option value="{{.Value}}"{{if eq (index $a "reach") .Value}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       <button>Add interest</button>
     </form>
   </details>

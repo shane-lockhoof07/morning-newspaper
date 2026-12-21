@@ -45,6 +45,9 @@ func (r *RSS) Collect(ctx context.Context, src store.Source) ([]store.Item, erro
 	if maxAge == 0 {
 		maxAge = 48 * time.Hour
 	}
+	if d := store.Reach(src.Config["reach"]); d > maxAge {
+		maxAge = d
+	}
 	if maxItems == 0 {
 		maxItems = 40
 	}

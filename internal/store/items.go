@@ -141,7 +141,8 @@ type TextTodo struct {
 }
 
 // ItemsNeedingText lists the newest untried stories of these sources,
-// at most perSource of each, published (or fetched) since the cutoff.
+// at most perSource of each, published (or fetched) since the cutoff, or
+// since a week before it for a source that looks back a week.
 func (s *Store) ItemsNeedingText(ctx context.Context, sourceIDs []int64, since time.Time, perSource int) ([]TextTodo, error) {
 	if len(sourceIDs) == 0 {
 		return nil, nil
@@ -152,8 +153,8 @@ func (s *Store) ItemsNeedingText(ctx context.Context, sourceIDs []int64, since t
 			row_number() OVER (PARTITION BY i.source_id ORDER BY COALESCE(i.published_at, i.fetched_at) DESC, i.id DESC) AS n
 		FROM items i JOIN sources s ON s.id = i.source_id
 		WHERE i.source_id IN (SELECT value FROM json_each(?)) AND s.kind IN ('rss', 'search')
-			AND i.text_status = '' AND COALESCE(i.published_at, i.fetched_at) >= ?)
-		WHERE n <= ?`, string(ids), since.UTC().Format(time.RFC3339), perSource)
+			AND i.text_status = '' AND COALESCE(i.published_at, i.fetched_at) >= CASE WHEN `+reachSQL+` = ? THEN ? ELSE ? END)
+		WHERE n <= ?`, string(ids), ReachWeek, since.Add(-Reach(ReachWeek)).UTC().Format(time.RFC3339), since.UTC().Format(time.RFC3339), perSource)
 	if err != nil {
 		return nil, err
 	}

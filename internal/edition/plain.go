@@ -84,7 +84,7 @@ func Plain(items []store.DigestItem, topics []store.Topic, now time.Time) []stor
 		if when.IsZero() {
 			when = it.FetchedAt
 		}
-		if now.Sub(when) > Window {
+		if now.Sub(when) > max(Window, store.Reach(it.Reach)) {
 			continue
 		}
 		key := normalise(it.Title)
@@ -222,6 +222,20 @@ func (b *Builder) Build(ctx context.Context, userID string, opt WriteOptions) (s
 	return date, b.Write(ctx, userID, date, opt)
 }
 
+// notReprinted leaves out the stories from sources that look back further
+// than a day which an earlier edition has already printed: a week's listing
+// is printed once, not every day of the week.
+func notReprinted(items []store.DigestItem, printed map[int64]bool) []store.DigestItem {
+	out := items[:0:0]
+	for _, it := range items {
+		if it.Reach != "" && printed[it.ID] {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 // BuildToday makes (or remakes) the user's edition for today in their time
 // zone and returns its date.
 func (b *Builder) BuildToday(ctx context.Context, userID string) (string, error) {
@@ -246,6 +260,11 @@ func (b *Builder) BuildToday(ctx context.Context, userID string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	printed, err := b.Store.PrintedBefore(ctx, userID, date, 8)
+	if err != nil {
+		return "", err
+	}
+	items = notReprinted(items, printed)
 	_, err = b.Store.SaveEdition(ctx, userID, date, Plain(items, topics, now.In(loc)))
 	return date, err
 }

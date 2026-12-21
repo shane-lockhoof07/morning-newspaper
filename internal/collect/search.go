@@ -99,9 +99,10 @@ func (s *Search) collect(ctx context.Context, src store.Source, address string) 
 	if topic == "" {
 		topic = src.Name
 	}
+	maxAge := max(48*time.Hour, store.Reach(src.Config["reach"]))
 	var out []store.Item
 	for _, e := range entries {
-		if !e.Published.IsZero() && now.Sub(e.Published) > 48*time.Hour {
+		if !e.Published.IsZero() && now.Sub(e.Published) > maxAge {
 			continue
 		}
 		link := absURL(nil, unwrapLink(e.Link))

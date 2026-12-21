@@ -425,11 +425,15 @@ func (s *Store) validateSource(in *SourceInput) error {
 			region = "US"
 		}
 		cfg["query"], cfg["description"], cfg["region"], cfg["topic"] = q, d, region, in.Name
+		if get("reach") == ReachWeek {
+			cfg["reach"] = ReachWeek
+		}
 		if site != "" {
 			if strings.ContainsAny(site, " /:") || len(site) > 200 {
 				return invalid("bad site name")
 			}
-			cfg["site"], cfg["topic"] = site, ""
+			cfg["site"], cfg["topic"] = site, "" // it looks as far back as its section's interest
+			delete(cfg, "reach")
 			if t := get("topic"); len([]rune(t)) <= 60 {
 				cfg["topic"] = t
 			}

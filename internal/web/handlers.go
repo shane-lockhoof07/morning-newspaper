@@ -354,7 +354,7 @@ func (s *Server) addSource(w http.ResponseWriter, r *http.Request) {
 	}
 	f := r.PostForm
 	in := store.SourceInput{Kind: f.Get("kind"), Name: f.Get("name"), Config: map[string]string{}, Secrets: map[string]string{}}
-	for _, k := range []string{"url", "topic", "latitude", "longitude", "units", "query", "description", "region"} {
+	for _, k := range []string{"url", "topic", "latitude", "longitude", "units", "query", "description", "region", "reach"} {
 		in.Config[k] = f.Get(k)
 	}
 	if t := f.Get("token"); t != "" {

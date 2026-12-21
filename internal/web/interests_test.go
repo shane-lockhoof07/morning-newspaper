@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"ai-newspaper/internal/store"
 )
 
 // Interests and Preferences share one row in the database; each page must
@@ -56,7 +58,8 @@ func TestEditInterest(t *testing.T) {
 	}
 	path := "/paper/settings/interests/" + strconv.FormatInt(id, 10)
 
-	form := url.Values{"name": {"Archaeology"}, "description": {"New digs"}, "query": {""}, "region": {"GB"}, "weight": {"3"}}
+	form := url.Values{"name": {"Archaeology"}, "description": {"New digs"}, "query": {""}, "region": {"GB"}, "weight": {"3"},
+		"reach": {store.ReachWeek}}
 	if code, _, _ := e.post(e.login("bob"), path, form); code != http.StatusBadRequest {
 		t.Errorf("bob edited alice's interest: %d", code)
 	}
@@ -64,12 +67,17 @@ func TestEditInterest(t *testing.T) {
 		t.Fatalf("edit: %d\n%s", code, body)
 	}
 	src, _ := e.st.SourceByID(ctx, a, id)
-	if src.Name != "Archaeology" || src.Config["query"] != "Archaeology" || src.Config["topic"] != "Archaeology" || src.Config["region"] != "GB" {
+	if src.Name != "Archaeology" || src.Config["query"] != "Archaeology" || src.Config["topic"] != "Archaeology" || src.Config["region"] != "GB" ||
+		src.Config["reach"] != store.ReachWeek {
 		t.Errorf("edited to %+v", src)
 	}
 	topics, _ := e.st.Topics(ctx, a)
 	if len(topics) != 2 || topics[0].Name != "Archaeology" || topics[0].Weight != 3 {
 		t.Errorf("topics %+v", topics)
+	}
+	if _, body, _ := e.get(c, "/paper/settings/interests"); !strings.Contains(body, `<option value="week" selected>`) ||
+		!strings.Contains(body, "· from the last week") {
+		t.Error("the interest's reach isn't shown")
 	}
 	var topic string
 	e.st.DB.QueryRow(`SELECT topic FROM feedback`).Scan(&topic)
