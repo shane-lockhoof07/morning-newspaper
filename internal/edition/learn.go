@@ -135,10 +135,21 @@ func (w *writer) similarity(ctx context.Context, cands []store.DigestItem) ([]fl
 	if w.embedder == nil || w.embedModel == "" {
 		return nil, errors.New("no embedding model set up")
 	}
-	if len(w.taste.Liked)+len(w.taste.Disliked) < 3 {
+	// What the reader asked of the section counts as a story they liked,
+	// so it ranks the section even before they've rated much.
+	asked := ""
+	for _, c := range cands {
+		if asked = strings.TrimSpace(c.Description); asked != "" {
+			break
+		}
+	}
+	if len(w.taste.Liked)+len(w.taste.Disliked) < 3 && asked == "" {
 		return nil, errors.New("fewer than 3 ratings")
 	}
 	var liked, disliked []string
+	if asked != "" {
+		liked = append(liked, asked)
+	}
 	for i, s := range w.taste.Liked {
 		if i < 60 {
 			liked = append(liked, s.Headline)

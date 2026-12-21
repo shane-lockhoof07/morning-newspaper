@@ -374,3 +374,30 @@ func TestMailPromptFollowsTheReader(t *testing.T) {
 		t.Errorf("mail prompt:\n%s", mailPrompt)
 	}
 }
+
+func TestListingsAreShownAtLengthWithinTheSectionsRoom(t *testing.T) {
+	long := strings.Repeat("Dec. 22: carols in the park. ", 200) // ~5,800 characters
+	var cands []store.DigestItem
+	for i := 0; i < 15; i++ {
+		c := store.DigestItem{Text: long}
+		if i%2 == 0 {
+			c.Reach = store.ReachWeek
+		}
+		cands = append(cands, c)
+	}
+	cands = append(cands, store.DigestItem{Body: "short"})
+	room := textRoom(cands)
+	total := 0
+	for _, n := range room {
+		total += n
+	}
+	if room[0] != listingRoom || room[1] != storyRoom || room[15] != len("short") {
+		t.Errorf("first listing %d, first story %d, short one %d", room[0], room[1], room[15])
+	}
+	if total > sectionRoom {
+		t.Errorf("%d characters in all, over %d", total, sectionRoom)
+	}
+	if room[12] != listingRoom || room[14] <= storyRoom || room[14] >= listingRoom { // the last gets what's left
+		t.Errorf("listings %d, %d", room[12], room[14])
+	}
+}

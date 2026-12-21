@@ -376,8 +376,9 @@ wants above, even where it asks for listings, roundups, events or ideas rather t
 		week := ""
 		if listings {
 			// A week's listings: what's already over is no use this morning.
-			week = fmt.Sprintf(`Some candidates are from earlier in the week. Today is %s: leave out events that are
-already over, and give the dates of those you choose.
+			week = fmt.Sprintf(`Some candidates are listings and roundups from the last week. Today is %s. A roundup
+of many events is a good choice while any of its events are still to come: in its summary name the
+best ones still ahead, with their dates. Leave out only a story whose events are all over.
 
 `, w.day().Format(longDay+", 2006"))
 		}
@@ -393,6 +394,7 @@ candidates by their number as "id".
 %sCandidates:
 `, limit, prefer, limit, week)
 	}
+	room := textRoom(cands)
 	for i, c := range cands {
 		fmt.Fprintf(&p, "\n[%d] %s\n    From: %s", i+1, c.Title, publisherOrSender(c))
 		if !c.PublishedAt.IsZero() && isMail {
@@ -400,7 +402,7 @@ candidates by their number as "id".
 		} else if !c.PublishedAt.IsZero() {
 			fmt.Fprintf(&p, " · %s", ago(c.PublishedAt, w.b.now()))
 		}
-		if body := Shorten(c.Story(), 900); body != "" {
+		if body := Shorten(c.Story(), room[i]); body != "" {
 			fmt.Fprintf(&p, "\n    Text: %s", body)
 		}
 		p.WriteString("\n")
@@ -445,6 +447,34 @@ candidates by their number as "id".
 	content["intro"] = strings.TrimSpace(ans.Intro)
 	w.save(ctx, store.SectionInput{Kind: sec.Kind, NeedsAI: true, Status: "ok", Provider: m.Provider(), Model: m.Name(),
 		Content: content, Articles: arts})
+}
+
+// How much of each candidate's text the model is shown: storyRoom as a
+// rule, and up to listingRoom of a listing, best-ranked first, while the
+// texts together stay within sectionRoom (the model's context is 16k
+// tokens, and a week's roundup lists its events far down).
+const storyRoom, listingRoom, sectionRoom = 900, 3000, 30000
+
+// textRoom is how many characters of each candidate's text to show.
+func textRoom(cands []store.DigestItem) []int {
+	room := make([]int, len(cands))
+	left := sectionRoom
+	for i, c := range cands {
+		room[i] = min(storyRoom, len(c.Story()))
+		left -= room[i]
+	}
+	for i, c := range cands {
+		if c.Reach == "" || left <= 0 {
+			continue
+		}
+		more := min(listingRoom, len(c.Story())) - room[i]
+		if more > 0 {
+			more = min(more, left)
+			room[i] += more
+			left -= more
+		}
+	}
+	return room
 }
 
 // mailGuidance tells the model what the reader said about their mail and
