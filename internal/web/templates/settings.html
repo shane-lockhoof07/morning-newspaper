@@ -471,8 +471,30 @@
   <table class="list">
     <tbody>{{range $d.Users}}<tr><td><strong>{{.DisplayName}}</strong></td><td>{{.Username}}</td><td>{{if .IsAdmin}}admin{{end}}</td></tr>{{end}}</tbody>
   </table>
-  <h2>Add someone</h2>
-  <p class="hint">Each person gets their own paper, sources and preferences.</p>
+  <h2>Invite someone</h2>
+  <p class="hint">Each person gets their own paper, sources and preferences. An invitation is a link that lets one
+    person make their own account and choose their own password. Nobody can sign up without one. It works once, for a
+    week.</p>
+  {{with $d.InviteURL}}
+  <p class="msg notice" role="status"><strong>Here is the invitation.</strong> Send it to them; it is shown only this
+    once. If it gets lost, withdraw it and make another.</p>
+  <p><code>{{.}}</code></p>
+  {{end}}
+  <form method="post" action="{{$b}}/settings/users/invite" class="stack">
+    <label>Their name <span class="hint">optional; fills in their name for them</span>
+      <input name="name" maxlength="100"></label>
+    <button>Make an invitation</button>
+  </form>
+  {{with $d.Invites}}
+  <h3>Waiting to be used</h3>
+  <table class="list">
+    <tbody>{{range .}}<tr><td>{{if .Name}}{{.Name}}{{else}}<em>no name</em>{{end}}</td>
+      <td>made {{.CreatedAt.Format "January 2"}}, ends {{.ExpiresAt.Format "January 2"}}</td>
+      <td><form method="post" action="{{$b}}/settings/users/invites/{{.ID}}/delete" class="inline"><button class="secondary">Withdraw</button></form></td></tr>{{end}}</tbody>
+  </table>
+  {{end}}
+  <h2>Add someone yourself</h2>
+  <p class="hint">Or make the account here and tell them the password.</p>
   <form method="post" action="{{$b}}/settings/users/add" class="stack">
     <label>Username <input name="username" required maxlength="64" value="{{index $f "username"}}"></label>
     <label>Name <input name="display_name" maxlength="100" value="{{index $f "display_name"}}"></label>

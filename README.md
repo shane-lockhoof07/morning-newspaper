@@ -192,6 +192,14 @@ The server needs permission to call a private address: name the host in `OUTBOUN
 and on Kubernetes add a NetworkPolicy on each side for port 8081. Today's sessions are printed as
 planned; no AI model sees them.
 
+## Inviting people
+
+Nobody can sign up on their own, so the paper can be reached from the internet. An
+administrator makes an invitation in *Settings › Users*: a link, shown once, that lets one
+person choose their own username and password. It works once and for a week, and can be
+withdrawn before it's used. Each person gets their own paper, sources and puzzle progress;
+the AI settings, schedule and crosswords are shared.
+
 ## Old e-readers (optional)
 
 An old e-reader's browser (a Nook or early Kobo, say) usually can't sign in here or use today's

@@ -65,6 +65,20 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 // CreateUser adds a user with default preferences. The first user created on
 // an empty server is always an admin.
 func (s *Store) CreateUser(ctx context.Context, username, displayName, password string, admin bool) (string, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	id, err := s.createUser(ctx, tx, username, displayName, password, admin)
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
+}
+
+// createUser is CreateUser inside the caller's transaction.
+func (s *Store) createUser(ctx context.Context, tx *sql.Tx, username, displayName, password string, admin bool) (string, error) {
 	username = strings.TrimSpace(username)
 	displayName = strings.TrimSpace(displayName)
 	if username == "" || len(username) > 64 || strings.ContainsAny(username, " \t\r\n") {
@@ -80,11 +94,6 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, password 
 	if err != nil {
 		return "", invalid("%v", err)
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
 		return "", err
@@ -104,7 +113,7 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, password 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO user_prefs (user_id, updated_at) VALUES (?, ?)`, id, now); err != nil {
 		return "", err
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // Authenticate checks a username and password. Unknown users cost the same
