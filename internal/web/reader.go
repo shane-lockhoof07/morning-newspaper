@@ -290,11 +290,11 @@ func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	// lead to the rest of the paper too.
 	epubURL, fullURL := s.Base+"/editions/"+e.Date+"/epub", s.Base+"/"
 	img := func(id int64) string { return fmt.Sprintf("%s/img/%d/bw", s.Base, id) }
-	prefix := s.Base
+	prefix, edition := s.Base, e.Date
 	if token, ok := r.Context().Value(readerTokenKey{}).(string); ok {
 		epubURL, fullURL = s.Base+"/r/"+token+"/editions/"+e.Date+"/epub", ""
 		img = func(id int64) string { return fmt.Sprintf("%s/r/%s/img/%d", s.Base, token, id) }
-		prefix = s.Base + "/r/" + token
+		prefix, edition = s.Base+"/r/"+token, ""
 	}
 	times, err := s.Store.PictureTimes(r.Context(), userFrom(r.Context()).ID)
 	if err != nil {
@@ -304,10 +304,40 @@ func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	if s.ImageClient == nil {
 		img = nil
 	}
+	chs := chapters(e, loc, s.storyTexts(r, e), false, img)
+	storiesAt := false
+	for _, c := range chs {
+		storiesAt = storiesAt || c.File == storiesFile
+	}
 	if err := s.pages["eink"].ExecuteTemplate(w, "eink", map[string]any{"Base": s.Base, "Date": d.Format("Monday, January 2, 2006"),
-		"EpubURL": epubURL, "FullURL": fullURL, "Masthead": pics["masthead"], "Cover": pics["cover"], "Chapters": chapters(e, loc, s.storyTexts(r, e), false, img)}); err != nil {
+		"EpubURL": epubURL, "FullURL": fullURL, "Masthead": pics["masthead"], "Cover": pics["cover"], "Chapters": chs,
+		"Puzzles": s.einkPuzzles(r, e.Date), "PuzzleURL": prefix + "/puzzles/", "Edition": edition, "StoriesAt": storiesAt}); err != nil {
 		s.Log.Error("render eink", "err", err)
 	}
+}
+
+// einkPuzzles are the edition's day's crosswords, for the e-reader page, or
+// none if puzzles are off. A failure only leaves them out.
+func (s *Server) einkPuzzles(r *http.Request, date string) []*puzzleView {
+	ctx := r.Context()
+	if set, err := s.Store.PuzzleSettings(ctx); err != nil || !set.Enabled {
+		return nil
+	}
+	ps, err := s.Store.PuzzlesFor(ctx, userFrom(ctx).ID, date, 2)
+	if err != nil {
+		s.Log.Error("load puzzles", "err", err)
+		return nil
+	}
+	var out []*puzzleView
+	for i := range ps {
+		v, err := s.newPuzzleView(&ps[i], r.URL.Query().Get("check") == ps[i].Kind)
+		if err != nil {
+			s.Log.Error("puzzle view", "puzzle", ps[i].ID, "err", err)
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // epubDownload is the paper as an e-book.

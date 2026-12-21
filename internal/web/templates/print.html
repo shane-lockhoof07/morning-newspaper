@@ -1,0 +1,47 @@
+{{define "print"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crosswords, {{.Date}} · The Morning Edition</title>
+<link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
+<link rel="stylesheet" href="{{asset .Base "print.css"}}">
+</head>
+<body>
+<div class="toolbar">
+  <button id="print" class="hidden">Print</button>
+  <span>Fits on one sheet of Letter paper; very long clues carry onto the back.</span>
+  <a href="{{.Base}}/puzzles/">Back to the puzzles</a>
+</div>
+<div class="sheet{{if .Dense}} dense{{end}}">
+<header><span class="name">The Morning Edition</span> <span class="date">Crosswords · {{.Date}}</span></header>
+<div class="top">
+  {{with .Daily}}<div class="main-grid">{{.Grid}}</div>{{end}}
+  {{with .Mini}}<div class="side">
+    <h2>{{.Name}} <span class="level">{{.Level}}</span></h2>
+    <div class="mini-grid">{{.Grid}}</div>
+    {{template "clues" .}}
+    {{template "credit" .}}
+  </div>{{end}}
+</div>
+{{with .Daily}}
+<div class="daily">
+  <h2>{{.Name}} <span class="level">{{.Level}}</span></h2>
+  {{template "credit" .}}
+  <div class="columns">{{template "clues" .}}</div>
+</div>
+{{end}}
+</div>
+<script src="{{asset .Base "print.js"}}" defer></script>
+</body>
+</html>
+{{end}}
+
+{{define "clues"}}
+<h3>Across</h3>
+<ol>{{range .Across}}<li><b>{{.Num}}</b> {{.Text}}</li>{{end}}</ol>
+<h3>Down</h3>
+<ol>{{range .Down}}<li><b>{{.Num}}</b> {{.Text}}</li>{{end}}</ol>
+{{end}}
+
+{{define "credit"}}{{if .Link}}<p class="credit">{{with .Title}}<cite>{{.}}</cite> by{{else}}By{{end}} {{or .Author "a Crosshare constructor"}}, from crosshare.org</p>{{else}}<p class="credit">Clues by {{.Model}}</p>{{end}}{{end}}

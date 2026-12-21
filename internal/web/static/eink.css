@@ -38,3 +38,29 @@ hr { border: 0; border-top: 1px solid #999; margin: 1em 25%; }
 /* Pictures arrive grey from the server: old browsers can't filter them. */
 .pic { margin: .5em 0; }
 .pic img { display: block; width: 100%; height: auto; border: 1px solid #111; }
+
+/* Puzzles: each square is a text box. Tap one and type a letter; Save or
+   Check sends the grid. Old browsers draw no outline round a focused box,
+   so the boxes are plain and the grid's lines do the work. */
+.xw-puzzle { margin: 1.2em 0 2em; }
+.xw-puzzle h2 .by { font-weight: normal; }
+table.xw { border-collapse: collapse; border: 2px solid #111; margin: .6em auto; table-layout: fixed; }
+table.xw td { border: 1px solid #111; padding: 0; position: relative; text-align: center; vertical-align: middle; }
+table.xw td.black { background: #111; }
+table.xw-mini td { width: 2.6em; height: 2.6em; }
+table.xw-daily { width: 100%; }
+table.xw-daily td { height: 1.7em; }
+table.xw .num { position: absolute; top: 0; left: 2px; font-size: .5em; line-height: 1.15; }
+table.xw input { display: block; width: 100%; height: 100%; margin: 0; padding: .3em 0 0; border: 0;
+  background: transparent; color: #111; font: bold 1em Georgia, "Droid Serif", serif; text-align: center;
+  text-transform: uppercase; }
+table.xw-mini input { font-size: 1.3em; }
+table.xw-daily input { font-size: .85em; }
+table.xw td.wrong { background: #ccc; }
+table.xw td.wrong input { text-decoration: line-through; }
+.xw-buttons { text-align: center; }
+.xw-puzzle button { font: inherit; font-size: .85em; padding: .3em 1.2em; border: 2px solid #111; background: #f0f0f0; color: #111; }
+.xw-puzzle button.link { border: 0; padding: 0; text-decoration: underline; font-size: 1em; }
+.xw-puzzle h3 { font-size: .8em; text-transform: uppercase; letter-spacing: .12em; margin: 1em 0 .2em; }
+ul.clues { list-style: none; padding: 0; margin: 0; font-size: .85em; }
+ul.clues li { margin: .2em 0; }

@@ -130,15 +130,15 @@ func (s *Server) puzzleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type day struct {
-		Label   string
-		Puzzles []puzzleLink
+		Label, Date string
+		Puzzles     []puzzleLink
 	}
 	var days []day
 	last := ""
 	for _, p := range ps {
 		if p.Date != last {
 			d, _ := time.Parse("2006-01-02", p.Date)
-			days, last = append(days, day{Label: d.Format("Monday, January 2")}), p.Date
+			days, last = append(days, day{Label: d.Format("Monday, January 2"), Date: p.Date}), p.Date
 		}
 		days[len(days)-1].Puzzles = append(days[len(days)-1].Puzzles, linkTo(p))
 	}
@@ -245,13 +245,17 @@ func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, u := r.Context(), userFrom(r.Context())
 	do, query := r.PostForm.Get("do"), ""
-	page := s.Base + "/puzzles/" + p.Date + "/" + p.Kind
+	page, checkQuery, anchor := s.Base+"/puzzles/"+p.Date+"/"+p.Kind, "?check=1", ""
+	// Played on the e-reader page, it goes back there, to the same puzzle.
+	if back := s.einkPageFor(r); back != "" {
+		page, checkQuery, anchor = back, "?check="+p.Kind, "#"+p.Kind
+	}
 	if do == "clear" {
 		if err := s.Store.ClearPuzzleProgress(ctx, u.ID, p.ID); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		http.Redirect(w, r, page, http.StatusSeeOther)
+		http.Redirect(w, r, page+anchor, http.StatusSeeOther)
 		return
 	}
 	filled := []byte(p.Cells)
@@ -267,7 +271,7 @@ func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 	revealed := false
 	switch do {
 	case "check":
-		query = "?check=1"
+		query = checkQuery
 	case "reveal":
 		filled, revealed = []byte(p.Cells), true
 	case "word":
@@ -287,7 +291,25 @@ func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]bool{"solved": solved})
 		return
 	}
-	http.Redirect(w, r, page+query, http.StatusSeeOther)
+	http.Redirect(w, r, page+query+anchor, http.StatusSeeOther)
+}
+
+// einkPageFor is the e-reader page a puzzle was played on, or "" if it was
+// played on its own page. Through an e-reader link it is always that link's
+// page; signed in, the form says which edition's page it came from.
+func (s *Server) einkPageFor(r *http.Request) string {
+	if token, ok := r.Context().Value(readerTokenKey{}).(string); ok {
+		return s.Base + "/r/" + token + "/"
+	}
+	if r.PostForm.Get("from") != "eink" {
+		return ""
+	}
+	if d := r.PostForm.Get("edition"); d != "" {
+		if _, err := time.Parse("2006-01-02", d); err == nil {
+			return s.Base + "/editions/" + d + "/eink"
+		}
+	}
+	return s.Base + "/eink/"
 }
 
 func (s *Server) savePuzzleSettings(w http.ResponseWriter, r *http.Request) {
