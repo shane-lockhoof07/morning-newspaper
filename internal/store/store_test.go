@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-newspaper/internal/crypto"
 	"ai-newspaper/internal/db"
@@ -192,5 +193,35 @@ func TestAISettingsKeepAndClearTheKey(t *testing.T) {
 	}
 	if err := s.SaveAISettings(ctx, AISettings{CloudProvider: "acme"}, "", false); !errors.Is(err, ErrInvalid) {
 		t.Fatal("unknown provider accepted")
+	}
+}
+
+func TestAFeedInAnInterestsSectionGetsItsDescription(t *testing.T) {
+	s, ctx := newStore(t, false), context.Background()
+	u, _ := s.CreateUser(ctx, "alice", "", "correct horse battery", false)
+	if _, err := s.AddSource(ctx, u, SourceInput{Kind: "search", Name: "Date Nights",
+		Config: map[string]string{"description": "Things to do together"}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(topic string) int64 {
+		id, err := s.AddSource(ctx, u, SourceInput{Kind: "rss", Name: "Feed " + topic,
+			Config: map[string]string{"url": "https://e.example/" + topic, "topic": topic}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SaveItems(ctx, id, []Item{{ExternalID: topic, Title: "A story", URL: "https://e.example/s/" + topic}})
+		return id
+	}
+	inSection, elsewhere := add("date nights"), add("Science")
+	items, err := s.ItemsForEdition(ctx, u, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]string{}
+	for _, it := range items {
+		got[it.SourceID] = it.Description
+	}
+	if got[inSection] != "Things to do together" || got[elsewhere] != "" {
+		t.Errorf("%v", got)
 	}
 }

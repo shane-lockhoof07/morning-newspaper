@@ -16,7 +16,7 @@ type DigestItem struct {
 	SourceKind  string
 	SourceName  string
 	Topic       string
-	Description string // an interest's own words about what the reader wants
+	Description string // an interest's own words about what the reader wants, also for a feed in its section
 	Privacy     string
 	URL         string
 	Title       string
@@ -56,7 +56,10 @@ func (s *Store) ItemsByIDs(ctx context.Context, userID string, ids []int64) ([]D
 
 func (s *Store) digestItems(ctx context.Context, where string, args ...any) ([]DigestItem, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, s.id, s.kind, s.name, COALESCE(json_extract(s.config, '$.topic'), ''),
-		COALESCE(json_extract(s.config, '$.description'), ''),
+		COALESCE(NULLIF(json_extract(s.config, '$.description'), ''), (SELECT json_extract(o.config, '$.description')
+			FROM sources o WHERE o.user_id = s.user_id AND o.kind = 'search' AND COALESCE(json_extract(o.config, '$.site'), '') = ''
+			AND lower(json_extract(o.config, '$.topic')) = lower(json_extract(s.config, '$.topic'))
+			AND COALESCE(json_extract(o.config, '$.description'), '') <> '' ORDER BY o.id LIMIT 1), ''),
 		s.privacy, i.url, i.title, i.body, i.text, i.image, i.data, COALESCE(i.published_at, ''), i.fetched_at
 		FROM items i JOIN sources s ON s.id = i.source_id `+where+`
 		AND NOT (s.kind = 'gmail' AND lower(COALESCE(json_extract(i.data, '$.address'), '')) IN

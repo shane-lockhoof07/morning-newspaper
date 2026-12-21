@@ -106,6 +106,11 @@ func TestWriteRewritesSectionsAndTheFrontPage(t *testing.T) {
 		t.Errorf("first pick %+v", a)
 	}
 	p := local.prompts[0]
+	// The reader's words for the section come before the paper's own taste
+	// for news over listings.
+	if !strings.Contains(p, "Follow what the reader\nwants above") || strings.Contains(p, "over listicles") {
+		t.Errorf("the reader's words don't lead:\n%s", p)
+	}
 	for _, want := range []string{"Alice", "I like chips.", "Semiconductors, not phones", "[3] Chip story 2", "From: Pub 0"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("news prompt lacks %q", want)
