@@ -138,6 +138,9 @@ type settingsData struct {
 	Prefs   *store.Prefs
 	AI      *store.AISettings
 	Users   []store.User
+	Invites []store.Invite
+	// InviteURL is an invitation's link, shown only when it was just made.
+	InviteURL string
 
 	Schedule    store.Schedule
 	Puzzles     store.PuzzleSettings
@@ -188,6 +191,7 @@ var notices = map[string]string{
 	"removed":      "Removed.",
 	"password":     "Password changed. Other sessions were signed out.",
 	"user":         "User added.",
+	"uninvited":    "Invitation withdrawn. Its link no longer works.",
 	"checked":      "Checked. See the result next to the source.",
 	"notified":     "Test notification sent. It should be on your phone in a few seconds.",
 	"built":        "Today's paper has been made from what your sources have so far.",
@@ -291,7 +295,10 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 		d.Update = s.updateView(ctx)
 		refresh = d.Update.Refresh
 	case "users":
-		d.Users, err = s.Store.ListUsers(ctx)
+		if d.Users, err = s.Store.ListUsers(ctx); err == nil {
+			d.Invites, err = s.Store.PendingInvites(ctx)
+		}
+		d.InviteURL = form["invite_url"]
 	case "account":
 		d.ReaderLink, err = s.Store.ReaderLinkFor(ctx, u.ID)
 		if l := d.ReaderLink; l != nil {

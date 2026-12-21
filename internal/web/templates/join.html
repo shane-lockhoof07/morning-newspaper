@@ -1,0 +1,21 @@
+{{define "content"}}
+<section class="card narrow">
+  <h1>Your own morning paper</h1>
+  {{with .Data}}
+  <p>You've been invited to have your own paper here. Choose a username and password to sign in with. Next, you'll
+    pick the subjects you'd like to read about.</p>
+  <form method="post" action="{{$.Base}}/join/{{.Token}}" class="stack">
+    <label>Username <span class="hint">what you'll sign in with; no spaces</span>
+      <input name="username" required maxlength="64" autocomplete="username" autocapitalize="none" value="{{index .Form "username"}}"></label>
+    <label>Your name <input name="display_name" maxlength="100" autocomplete="name" value="{{index .Form "display_name"}}"></label>
+    <label>Password <span class="hint">at least 10 characters</span>
+      <input type="password" name="password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
+    <label>Password again <input type="password" name="password2" required minlength="10" maxlength="256" autocomplete="new-password"></label>
+    <button>Create my account</button>
+  </form>
+  <p class="hint">What it keeps and how it uses your Google account: <a href="{{$.Base}}/privacy">Privacy</a>.</p>
+  {{else}}
+  <p><a href="{{$.Base}}/login">Sign in</a> if you already have an account.</p>
+  {{end}}
+</section>
+{{end}}

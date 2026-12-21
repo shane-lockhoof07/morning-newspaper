@@ -110,7 +110,7 @@ func (s *Server) Handler() (http.Handler, error) {
 		},
 	}
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"setup", "login", "home", "settings", "edition", "editions", "puzzles", "puzzle"} {
+	for _, name := range []string{"setup", "login", "join", "privacy", "home", "settings", "edition", "editions", "puzzles", "puzzle"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -142,6 +142,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("GET /login", s.loginPage)
 	route("POST /login", s.loginSubmit)
 	route("POST /logout", s.logout)
+	route("GET /join/{token}", s.joinPage)
+	route("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
+		s.render(w, r, "privacy", http.StatusOK, view{Title: "Privacy"})
+	})
+	route("POST /join/{token}", s.joinSubmit)
 
 	route("GET /{$}", s.signedIn(s.home))
 	route("GET /editions/{$}", s.signedIn(s.backIssues))
@@ -191,6 +196,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("POST /settings/schedule", s.signedIn(s.adminOnly(s.saveSchedule)))
 	route("POST /settings/updates", s.signedIn(s.adminOnly(s.startUpdate)))
 	route("POST /settings/users/add", s.signedIn(s.adminOnly(s.addUser)))
+	route("POST /settings/users/invite", s.signedIn(s.adminOnly(s.invite)))
+	route("POST /settings/users/invites/{id}/delete", s.signedIn(s.adminOnly(s.deleteInvite)))
 	route("POST /settings/account/password", s.signedIn(s.changePassword))
 	route("POST /settings/reader-link", s.signedIn(s.newReaderLink))
 	route("POST /settings/reader-link/delete", s.signedIn(s.deleteReaderLink))

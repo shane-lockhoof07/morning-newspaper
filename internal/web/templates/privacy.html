@@ -1,0 +1,40 @@
+{{define "content"}}
+<section class="card narrow">
+  <h1>Privacy</h1>
+  <p>This is a private morning paper. It runs on one household's own server, and its administrator invites each person
+    who uses it. Nobody can sign up on their own. It shows no ads, has no analytics, and sells and shares nothing.</p>
+
+  <h2>What it keeps</h2>
+  <ul>
+    <li>Your account: your username, your name, and a hash of your password (never the password itself).</li>
+    <li>What you set up: your interests, sources and preferences, plus your ratings of stories, which it uses to learn
+      what you like.</li>
+    <li>The papers it has made for you and your crossword progress, so you can read back issues.</li>
+    <li>What it gathers for your paper: news, weather and, if you connect Google, your calendar and mail. Gathered items
+      are deleted after 30 days. Earlier papers keep the stories printed in them.</li>
+  </ul>
+  <p>All of it is stored in this server's database and nowhere else. Passwords for your sources and your Google
+    connection are stored encrypted.</p>
+
+  <h2>Google</h2>
+  <p>Connecting Google is optional. If you do, the paper asks only for <strong>read-only</strong> access to your
+    calendar and Gmail. It can't send, delete or change anything. It reads today's events and recent mail so it can
+    summarize them in your paper.</p>
+  <ul>
+    <li>Your calendar and mail are written up by the AI model that runs on this household's own computer. They go to a
+      cloud AI service only if you choose "Cloud for everything" under Settings › Preferences, which is off unless you
+      turn it on. They are never shown to other people who use this server.</li>
+    <li>Nothing from Google is shared, sold, used for advertising, or used to train AI models.</li>
+    <li>The paper's use of information received from Google APIs follows the
+      <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google
+      API Services User Data Policy</a>, including its Limited Use requirements.</li>
+    <li>You can disconnect Google at any time under Settings › Google. Doing so revokes the paper's access and deletes
+      the calendar and mail it had gathered. You can also remove its access from your
+      <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google account</a>.</li>
+  </ul>
+
+  <h2>Questions, or deleting your account</h2>
+  <p>Ask the person who invited you. They run this server and can remove your account and everything kept for it.</p>
+  <p><a href="{{.Base}}/">Back to the paper</a></p>
+</section>
+{{end}}
