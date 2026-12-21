@@ -363,20 +363,26 @@ Refer to emails by their number as "id".
 		p.WriteString("\nEmails:\n")
 	} else {
 		fmt.Fprintf(&p, "\nSection: %s\n", title)
+		prefer := `Prefer real news
+and substantial pieces over listicles, deals, adverts and opinion; skip`
 		if description != "" {
 			fmt.Fprintf(&p, "What the reader wants from this section, in their words: %s\n", description)
+			// Their words come first: someone after events or ideas wants
+			// the roundups and listings a news section would pass over.
+			prefer = `Follow what the reader
+wants above, even where it asks for listings, roundups, events or ideas rather than news; skip adverts and`
 		}
 		fmt.Fprintf(&p, `
-Choose up to %d stories for this section from the candidates below, best first. Prefer real news
-and substantial pieces over listicles, deals, adverts and opinion; skip anything the reader would not
-want; never choose two stories about the same event. Choose fewer if there aren't %d good ones.
+Choose up to %d stories for this section from the candidates below, best first. %s anything the
+reader would not want; never choose two stories about the same event. Choose fewer if there aren't %d
+good ones.
 For each story write "summary": 1 to 3 sentences using only that candidate's text.
 Also write "intro": one short sentence about what stands out in the stories you chose today, as a
 newspaper's section teaser would (not a description of the section, no greeting). Refer to
 candidates by their number as "id".
 
 Candidates:
-`, limit, limit)
+`, limit, prefer, limit)
 	}
 	for i, c := range cands {
 		fmt.Fprintf(&p, "\n[%d] %s\n    From: %s", i+1, c.Title, publisherOrSender(c))

@@ -157,7 +157,7 @@
       <input type="hidden" name="kind" value="rss">
       <label>Site address <input name="url" type="url" required placeholder="https://www.smithsonianmag.com" value="{{index $f "url"}}"></label>
       <label>Name <input name="name" maxlength="100" placeholder="e.g. Ars Technica" value="{{index $f "name"}}"></label>
-      <label>Topic <span class="hint">optional, e.g. Technology</span><input name="topic" maxlength="60" value="{{index $f "topic"}}"></label>
+      <label>Topic <span class="hint">optional, e.g. Technology. The name of one of your interests puts it in that interest's section.</span><input name="topic" maxlength="60" value="{{index $f "topic"}}"></label>
       <button>Add feed</button>
     </form>
   </details>
