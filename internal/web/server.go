@@ -99,6 +99,7 @@ func (s *Server) Handler() (http.Handler, error) {
 		"asset":        assetURL,
 		"weightLabel":  weightLabel,
 		"weights":      func() []weightOption { return weightOptions },
+		"reaches":      func() []store.ReachOption { return store.Reaches },
 		"when":         when,
 		"num":          num,
 		"sectionTitle": sectionTitle,

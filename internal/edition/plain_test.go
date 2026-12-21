@@ -147,3 +147,79 @@ func TestBuildTodayUsesTheReadersDateAndKeepsFeedbackOnRebuild(t *testing.T) {
 		t.Fatalf("rebuild made a second edition: %v", dates)
 	}
 }
+
+func TestAWeeksListingsArePrintedOnce(t *testing.T) {
+	conn, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	db.Migrate(context.Background(), conn)
+	keys, _ := crypto.Parse("")
+	at := now.AddDate(0, 0, -4)
+	clock := func() time.Time { return at }
+	st := &store.Store{DB: conn, Keys: keys, Now: clock}
+	ctx := context.Background()
+	u, _ := st.CreateUser(ctx, "alice", "", "correct horse battery", false)
+	st.SavePrefs(ctx, u, store.Prefs{CloudMode: "off", Timezone: "America/Denver"})
+	if _, err := st.AddSource(ctx, u, store.SourceInput{Kind: "search", Name: "Events",
+		Config: map[string]string{"reach": store.ReachWeek}}); err != nil {
+		t.Fatal(err)
+	}
+	listings, _ := st.AddSource(ctx, u, store.SourceInput{Kind: "rss", Name: "Listings", Config: map[string]string{"url": "https://e.example/l", "topic": "events"}})
+	tech, _ := st.AddSource(ctx, u, store.SourceInput{Kind: "rss", Name: "Tech", Config: map[string]string{"url": "https://e.example/t", "topic": "Tech"}})
+	save := func(src int64, title string) {
+		if _, err := st.SaveItems(ctx, src, []store.Item{{ExternalID: title, Title: title, URL: "https://e.example/" + title,
+			PublishedAt: at.Add(-time.Hour)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	headlines := func(date string) map[string]bool {
+		e, err := st.EditionByDate(ctx, u, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, s := range e.Sections {
+			for _, a := range s.Articles {
+				got[a.Headline] = true
+			}
+		}
+		return got
+	}
+
+	b := &Builder{Store: st, Now: clock}
+	save(listings, "Glassblowing this weekend")
+	save(tech, "Chips get faster")
+	first, err := b.BuildToday(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := headlines(first); !got["Glassblowing this weekend"] || !got["Chips get faster"] {
+		t.Fatalf("first day: %v", got)
+	}
+	at = now.AddDate(0, 0, -3)
+	save(listings, "Ice skating downtown") // in no edition yet
+	at = now
+	save(listings, "A visiting chef")
+	date, err := b.BuildToday(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := headlines(date)
+	if !got["Ice skating downtown"] || !got["A visiting chef"] {
+		t.Errorf("a listing from this week is missing: %v", got)
+	}
+	if got["Glassblowing this weekend"] {
+		t.Errorf("a listing printed earlier in the week was printed again: %v", got)
+	}
+	if got["Chips get faster"] {
+		t.Errorf("four-day-old news was printed: %v", got)
+	}
+	if _, err := b.BuildToday(ctx, u); err != nil { // remaking today keeps today's listings
+		t.Fatal(err)
+	}
+	if got := headlines(date); !got["A visiting chef"] {
+		t.Errorf("remade edition lost its listing: %v", got)
+	}
+}

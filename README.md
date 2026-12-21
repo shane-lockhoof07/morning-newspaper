@@ -27,7 +27,7 @@ there's nothing more to scroll.
 
 | Source | How you add it |
 |---|---|
-| **Interests** | Describe a subject ("Archaeology: digs and discoveries, not politics"). Every night the paper searches the news for it, from any publisher, and shows who wrote each story. |
+| **Interests** | Describe a subject ("Archaeology: digs and discoveries, not politics"). Every night the paper searches the news for it, from any publisher, and shows who wrote each story. An interest in listings and events ("Date nights: things to do this week") can look back a week instead of a day, and each listing is printed once. |
 | **Sites and feeds** | Paste a site's address. The paper finds its news feed, or follows the site through news search if it has none. |
 | **Weather** | Search for your town. |
 | **Workout Tracker** | Optional. The sessions planned for you today, from [Workout Tracker](https://github.com/shane-lockhoof07/workout-tracker), with a read-only token. See [Workout Tracker](#workout-tracker-optional). |

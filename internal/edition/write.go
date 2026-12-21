@@ -335,10 +335,11 @@ func (w *writer) section(ctx context.Context, sec store.Section) {
 		w.save(ctx, failed(out, err.Error()))
 		return
 	}
-	private := false
+	private, listings := false, false
 	description := ""
 	for _, c := range cands {
 		private = private || c.Privacy == "private"
+		listings = listings || c.Reach != ""
 		if description == "" {
 			description = c.Description
 		}
@@ -372,6 +373,14 @@ and substantial pieces over listicles, deals, adverts and opinion; skip`
 			prefer = `Follow what the reader
 wants above, even where it asks for listings, roundups, events or ideas rather than news; skip adverts and`
 		}
+		week := ""
+		if listings {
+			// A week's listings: what's already over is no use this morning.
+			week = fmt.Sprintf(`Some candidates are from earlier in the week. Today is %s: leave out events that are
+already over, and give the dates of those you choose.
+
+`, w.day().Format(longDay+", 2006"))
+		}
 		fmt.Fprintf(&p, `
 Choose up to %d stories for this section from the candidates below, best first. %s anything the
 reader would not want; never choose two stories about the same event. Choose fewer if there aren't %d
@@ -381,8 +390,8 @@ Also write "intro": one short sentence about what stands out in the stories you 
 newspaper's section teaser would (not a description of the section, no greeting). Refer to
 candidates by their number as "id".
 
-Candidates:
-`, limit, prefer, limit)
+%sCandidates:
+`, limit, prefer, limit, week)
 	}
 	for i, c := range cands {
 		fmt.Fprintf(&p, "\n[%d] %s\n    From: %s", i+1, c.Title, publisherOrSender(c))

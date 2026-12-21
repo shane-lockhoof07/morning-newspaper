@@ -17,8 +17,8 @@ type interestRow struct {
 	Weight float64
 	// What the form holds: the saved values, or what was typed when saving
 	// them failed.
-	EditName, Description, Query, Region string
-	Open                                 bool
+	EditName, Description, Query, Region, Reach string
+	Open                                        bool
 }
 
 // sectionRow is a section that isn't an interest: a subject given to a feed
@@ -50,7 +50,7 @@ func (s *Server) loadInterests(ctx context.Context, u *store.User, d *settingsDa
 		key := strings.ToLower(src.Name)
 		taken[key] = true
 		row := interestRow{Source: src, Weight: 1, EditName: src.Name, Description: src.Config["description"],
-			Query: src.Config["query"], Region: src.Config["region"]}
+			Query: src.Config["query"], Region: src.Config["region"], Reach: src.Config["reach"]}
 		if t, ok := byName[key]; ok {
 			row.Weight = t.Weight
 		}
@@ -59,6 +59,7 @@ func (s *Server) loadInterests(ctx context.Context, u *store.User, d *settingsDa
 		}
 		if f := d.Form; f["edit"] == strconv.FormatInt(src.ID, 10) {
 			row.Open, row.EditName, row.Description, row.Query, row.Region = true, f["name"], f["description"], f["query"], f["region"]
+			row.Reach = f["reach"]
 			if w, err := strconv.ParseFloat(f["weight"], 64); err == nil {
 				row.Weight = w
 			}
@@ -120,7 +121,8 @@ func (s *Server) saveInterest(w http.ResponseWriter, r *http.Request) {
 	before, err := s.Store.SourceByID(ctx, u.ID, id)
 	if err == nil {
 		err = s.Store.UpdateInterest(ctx, u.ID, id, store.SourceInput{Name: f.Get("name"), Config: map[string]string{
-			"query": f.Get("query"), "description": f.Get("description"), "region": f.Get("region")}}, formWeight(r))
+			"query": f.Get("query"), "description": f.Get("description"), "region": f.Get("region"),
+			"reach": f.Get("reach")}}, formWeight(r))
 	}
 	if msg, ok := userError(err); ok {
 		form := formValues(r)
@@ -132,7 +134,8 @@ func (s *Server) saveInterest(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		// A changed search is run at once, so the list shows whether it works.
 		if now, e := s.Store.SourceByID(ctx, u.ID, id); e == nil && now.Enabled &&
-			(now.Config["query"] != before.Config["query"] || now.Config["region"] != before.Config["region"]) {
+			(now.Config["query"] != before.Config["query"] || now.Config["region"] != before.Config["region"] ||
+				now.Config["reach"] != before.Config["reach"]) {
 			s.check(ctx, u.ID, id)
 		}
 	}

@@ -225,3 +225,77 @@ func TestAFeedInAnInterestsSectionGetsItsDescription(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestAnInterestsFeedsLookAsFarBackAsIt(t *testing.T) {
+	s, ctx := newStore(t, false), context.Background()
+	u, _ := s.CreateUser(ctx, "alice", "", "correct horse battery", false)
+	interest, err := s.AddSource(ctx, u, SourceInput{Kind: "search", Name: "Date Nights",
+		Config: map[string]string{"reach": ReachWeek}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := s.AddSource(ctx, u, SourceInput{Kind: "search", Name: "Herald",
+		Config: map[string]string{"site": "herald.example", "topic": "Date Nights", "reach": ReachWeek}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src, _ := s.SourceByID(ctx, u, site); src.Config["reach"] != "" {
+		t.Errorf("a site keeps its own reach: %v", src.Config)
+	}
+	now := time.Now()
+	s.Now = func() time.Time { return now.AddDate(0, 0, -3) }
+	add := func(topic string) int64 {
+		id, err := s.AddSource(ctx, u, SourceInput{Kind: "rss", Name: "Feed " + topic,
+			Config: map[string]string{"url": "https://e.example/" + topic, "topic": topic}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SaveItems(ctx, id, []Item{{ExternalID: topic, Title: "A story", URL: "https://e.example/s/" + topic}})
+		return id
+	}
+	inSection, elsewhere := add("date nights"), add("Science")
+	s.Now = nil
+	for id, want := range map[int64]string{interest: ReachWeek, site: ReachWeek, inSection: ReachWeek, elsewhere: ""} {
+		if got, err := s.ReachOf(ctx, id); err != nil || got != want {
+			t.Errorf("source %d reaches %q, want %q (%v)", id, got, want, err)
+		}
+	}
+	items, err := s.ItemsForEdition(ctx, u, now.Add(-30*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]string{}
+	for _, it := range items {
+		got[it.SourceID] = it.Reach
+	}
+	if r, ok := got[inSection]; !ok || r != ReachWeek {
+		t.Errorf("the interest's feed from 3 days ago: %v", got)
+	}
+	if _, ok := got[elsewhere]; ok {
+		t.Errorf("a news feed from 3 days ago was offered: %v", got)
+	}
+}
+
+func TestPrintedBefore(t *testing.T) {
+	s, ctx := newStore(t, false), context.Background()
+	u, _ := s.CreateUser(ctx, "alice", "", "correct horse battery", false)
+	src, _ := s.AddSource(ctx, u, SourceInput{Kind: "rss", Name: "Feed", Config: map[string]string{"url": "https://e.example/f"}})
+	ids := map[string]int64{}
+	for _, date := range []string{"2026-12-01", "2026-12-18", "2026-12-21"} {
+		s.SaveItems(ctx, src, []Item{{ExternalID: date, Title: date, URL: "https://e.example/" + date}})
+		var id int64
+		s.DB.QueryRow(`SELECT id FROM items WHERE external_id = ?`, date).Scan(&id)
+		ids[date] = id
+		if _, err := s.SaveEdition(ctx, u, date, []SectionInput{{Kind: "news:X", Status: "ok",
+			Articles: []ArticleInput{{ItemID: ids[date], SourceID: src, Headline: date}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.PrintedBefore(ctx, u, "2026-12-21", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got[ids["2026-12-18"]] {
+		t.Errorf("%v (ids %v)", got, ids)
+	}
+}

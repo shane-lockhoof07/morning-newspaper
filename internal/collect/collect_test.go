@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -180,6 +182,19 @@ func TestRSSCollect(t *testing.T) {
 	}
 }
 
+func TestRSSCollectLooksBackAWeekForListings(t *testing.T) {
+	t.Setenv("OUTBOUND_ALLOW_HOSTS", "127.0.0.1")
+	ts := feedServer(t, rss2)
+	r := &RSS{Client: NewClient(5 * time.Second), Now: func() time.Time { return now.AddDate(0, 0, 5) }}
+	for reach, want := range map[string]int{"": 0, store.ReachWeek: 2} {
+		items, err := r.Collect(context.Background(), store.Source{Name: "Ex",
+			Config: map[string]string{"url": ts.URL + "/feed", "reach": reach}})
+		if err != nil || len(items) != want {
+			t.Errorf("reach %q: %d items, want %d (%v)", reach, len(items), want, err)
+		}
+	}
+}
+
 func TestClientRefusesPrivateAddresses(t *testing.T) {
 	t.Setenv("OUTBOUND_ALLOW_HOSTS", "")
 	ts := feedServer(t, rss2)
@@ -304,5 +319,35 @@ func TestRunnerRecordsOutcomes(t *testing.T) {
 	}
 	if n, _ := st.PruneItems(ctx, time.Now().Add(time.Hour)); n != 2 {
 		t.Errorf("pruned %d", n)
+	}
+}
+
+// reachSeen records how far back each source was asked to look.
+type reachSeen struct {
+	mu   sync.Mutex
+	seen map[string]string
+}
+
+func (r *reachSeen) Collect(_ context.Context, src store.Source) ([]store.Item, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen[src.Name] = src.Config["reach"]
+	return nil, nil
+}
+
+func TestRunnerGivesAFeedItsInterestsReach(t *testing.T) {
+	st, ctx := newStore(t), context.Background()
+	u, _ := st.CreateUser(ctx, "alice", "", "correct horse battery", false)
+	st.AddSource(ctx, u, store.SourceInput{Kind: "search", Name: "Date Nights", Config: map[string]string{"reach": store.ReachWeek}})
+	st.AddSource(ctx, u, store.SourceInput{Kind: "rss", Name: "In it", Config: map[string]string{"url": "https://a.example/f", "topic": "Date Nights"}})
+	st.AddSource(ctx, u, store.SourceInput{Kind: "rss", Name: "Elsewhere", Config: map[string]string{"url": "https://b.example/f", "topic": "Science"}})
+	c := &reachSeen{seen: map[string]string{}}
+	r := &Runner{Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Timeout: time.Second,
+		Collectors: map[string]Collector{"rss": c, "search": c}}
+	sources, _ := st.Sources(ctx, u)
+	r.RunAll(ctx, sources, 2)
+	want := map[string]string{"Date Nights": store.ReachWeek, "In it": store.ReachWeek, "Elsewhere": ""}
+	if fmt.Sprint(c.seen) != fmt.Sprint(want) {
+		t.Errorf("%v, want %v", c.seen, want)
 	}
 }

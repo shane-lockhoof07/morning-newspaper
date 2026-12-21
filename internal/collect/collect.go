@@ -77,7 +77,7 @@ func (r *Runner) RunOne(ctx context.Context, src store.Source) Result {
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
-	items, err := c.Collect(ctx, src)
+	items, err := c.Collect(ctx, r.withReach(ctx, src))
 	if err == nil {
 		res.Found = len(items)
 		res.New, err = r.Store.SaveItems(ctx, src.ID, items)
@@ -106,6 +106,25 @@ func (r *Runner) RunOne(ctx context.Context, src store.Source) Result {
 	}
 	r.Log.Log(ctx, level, "collected", "source", src.ID, "kind", src.Kind, "found", res.Found, "new", res.New, "err", res.Err)
 	return res
+}
+
+// withReach gives a news source how far back it looks, which a feed or site
+// takes from the interest whose section it prints in.
+func (r *Runner) withReach(ctx context.Context, src store.Source) store.Source {
+	if src.Kind != "rss" && src.Kind != "search" {
+		return src
+	}
+	v, err := r.Store.ReachOf(ctx, src.ID)
+	if err != nil || v == src.Config["reach"] {
+		return src
+	}
+	cfg := make(map[string]string, len(src.Config)+1)
+	for k, x := range src.Config {
+		cfg[k] = x
+	}
+	cfg["reach"] = v
+	src.Config = cfg
+	return src
 }
 
 // RunAll collects every source, a few at a time.

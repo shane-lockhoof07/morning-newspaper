@@ -17,6 +17,7 @@ type DigestItem struct {
 	SourceName  string
 	Topic       string
 	Description string // an interest's own words about what the reader wants, also for a feed in its section
+	Reach       string // how far back its source looks (see Reach); "" for news
 	Privacy     string
 	URL         string
 	Title       string
@@ -38,10 +39,11 @@ func (it DigestItem) Story() string {
 }
 
 // ItemsForEdition returns the user's items from enabled sources fetched
-// since the cutoff, newest first.
+// since the cutoff, or as far back again as a source looks when it looks
+// back further (see Reach), newest first.
 func (s *Store) ItemsForEdition(ctx context.Context, userID string, since time.Time) ([]DigestItem, error) {
-	return s.digestItems(ctx, `WHERE s.user_id = ? AND s.enabled = 1 AND i.fetched_at >= ?`,
-		userID, since.UTC().Format(time.RFC3339Nano))
+	return s.digestItems(ctx, `WHERE s.user_id = ? AND s.enabled = 1 AND (i.fetched_at >= ? OR (`+reachSQL+` = ? AND i.fetched_at >= ?))`,
+		userID, since.UTC().Format(time.RFC3339Nano), ReachWeek, since.Add(-Reach(ReachWeek)).UTC().Format(time.RFC3339Nano))
 }
 
 // ItemsByIDs returns the user's items with these ids (in any source,
@@ -60,7 +62,7 @@ func (s *Store) digestItems(ctx context.Context, where string, args ...any) ([]D
 			FROM sources o WHERE o.user_id = s.user_id AND o.kind = 'search' AND COALESCE(json_extract(o.config, '$.site'), '') = ''
 			AND lower(json_extract(o.config, '$.topic')) = lower(json_extract(s.config, '$.topic'))
 			AND COALESCE(json_extract(o.config, '$.description'), '') <> '' ORDER BY o.id LIMIT 1), ''),
-		s.privacy, i.url, i.title, i.body, i.text, i.image, i.data, COALESCE(i.published_at, ''), i.fetched_at
+		`+reachSQL+`, s.privacy, i.url, i.title, i.body, i.text, i.image, i.data, COALESCE(i.published_at, ''), i.fetched_at
 		FROM items i JOIN sources s ON s.id = i.source_id `+where+`
 		AND NOT (s.kind = 'gmail' AND lower(COALESCE(json_extract(i.data, '$.address'), '')) IN
 			(SELECT address FROM mail_hidden h WHERE h.user_id = s.user_id))
@@ -73,7 +75,7 @@ func (s *Store) digestItems(ctx context.Context, where string, args ...any) ([]D
 	for rows.Next() {
 		var it DigestItem
 		var data, pub, fetched string
-		if err := rows.Scan(&it.ID, &it.SourceID, &it.SourceKind, &it.SourceName, &it.Topic, &it.Description, &it.Privacy,
+		if err := rows.Scan(&it.ID, &it.SourceID, &it.SourceKind, &it.SourceName, &it.Topic, &it.Description, &it.Reach, &it.Privacy,
 			&it.URL, &it.Title, &it.Body, &it.Text, &it.Image, &data, &pub, &fetched); err != nil {
 			return nil, err
 		}
