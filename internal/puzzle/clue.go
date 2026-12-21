@@ -62,9 +62,38 @@ type Writer struct {
 // fail after the last attempt are returned with their Problem set. It returns
 // an error only when the model can't be used at all.
 func (w *Writer) Write(ctx context.Context, g Grid, level Level, ref string) (Puzzle, error) {
+	p := Rebuild(Puzzle{}, g)
+	return p, w.Finish(ctx, &p, level, ref)
+}
+
+// Rebuild is the puzzle for a changed grid, keeping the clues that passed
+// for the entries that are still there.
+func Rebuild(old Puzzle, g Grid) Puzzle {
+	good := map[string]Clue{}
+	for _, c := range old.Clues {
+		if c.Problem == "" {
+			good[c.Label()+" "+c.Answer] = c
+		}
+	}
 	p := Puzzle{Grid: g}
 	for _, e := range g.Entries() {
-		p.Clues = append(p.Clues, Clue{Entry: e, Problem: "no clue yet"})
+		c, ok := good[e.Label()+" "+e.Answer]
+		if !ok {
+			c = Clue{Entry: e, Problem: "no clue yet"}
+		}
+		c.Entry = e
+		p.Clues = append(p.Clues, c)
+	}
+	return p
+}
+
+// Finish writes the clues that are missing or failed, until each passes or
+// has had its attempts.
+func (w *Writer) Finish(ctx context.Context, p *Puzzle, level Level, ref string) error {
+	for i := range p.Clues {
+		if p.Clues[i].Problem != "" {
+			p.Clues[i].Attempts = 0
+		}
 	}
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		var todo []*Clue
@@ -76,12 +105,12 @@ func (w *Writer) Write(ctx context.Context, g Grid, level Level, ref string) (Pu
 		for len(todo) > 0 {
 			n := min(batch, len(todo))
 			if err := w.attempt(ctx, todo[:n], level, attempt, ref); err != nil {
-				return p, err
+				return err
 			}
 			todo = todo[n:]
 		}
 	}
-	return p, nil
+	return nil
 }
 
 // attempt writes and checks one batch.

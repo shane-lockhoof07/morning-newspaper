@@ -165,14 +165,21 @@ everything the paper collected from it.
 *Settings › AI › Puzzles* turns on a mini (5 by 5) and a daily (15 by 15) crossword every night.
 Monday's are the easiest and Saturday's the hardest; Sunday's are about as hard as Thursday's.
 
-The filled grids ship with the app, about three years of them, in
-[`internal/puzzle/grids`](internal/puzzle/grids); [`cmd/makegrids`](cmd/makegrids) makes more. Your
-model only writes the clues. Each clue is then checked: the model has to solve it without seeing the
-answer, and review its facts and grammar. A puzzle with a clue that fails isn't printed. Use the
-biggest model you can run for it, such as `gemma4:26b`; it all happens after the papers are written.
+They come from [Crosshare](https://crosshare.org/), a free site where people publish
+crosswords. Crosshare rates each puzzle by how its solvers did, and the paper picks one from the
+day's rating band: first the puzzles Crosshare's editors chose (its daily minis and featured
+puzzles), then any other. It never prints one twice, and only puzzles it can show as they were
+made: no rebus, circled or shaded squares. Each puzzle names its author and links to its page on
+Crosshare. Crosshare's [terms](https://crosshare.org/tos) are for personal viewing, so keep the
+puzzles to the people on your own server.
 
-With a [model-hub](https://github.com/shane-lockhoof07/model-hub) set up, the calls go through its
-queue.
+Your own AI model can also make them, on a night Crosshare has none or every night. The filled
+grids ship with the app in [`internal/puzzle/grids`](internal/puzzle/grids);
+[`cmd/makegrids`](cmd/makegrids) makes more. The model only writes the clues. Each clue is then
+checked: the model has to solve it without seeing the answer, and review its facts and grammar. A
+puzzle with a clue that fails isn't printed. Use the biggest model you can run for it, such as
+`gemma4:26b`; it all happens after the papers are written, and a daily can take an hour. With a
+[model-hub](https://github.com/shane-lockhoof07/model-hub) set up, the calls go through its queue.
 
 ## Workout Tracker (optional)
 
@@ -241,7 +248,8 @@ top of [`cmd/paper/main.go`](cmd/paper/main.go).
 
 ## Credits
 
-The crossword grids are made from the
+The crosswords come from the constructors who publish them free on
+[Crosshare](https://crosshare.org/). The AI's crossword grids are made from the
 [Crossword Nexus Collaborative Word List](https://github.com/Crossword-Nexus/collaborative-word-list)
 (MIT).
 

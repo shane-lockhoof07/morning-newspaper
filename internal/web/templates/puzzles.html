@@ -1,8 +1,8 @@
 {{define "content"}}
 {{$b := .Base}}{{$d := .Data}}
 <h1>Puzzles</h1>
-{{if $d.Busy}}<p class="msg notice" role="status"><strong>Today's puzzles are being made.</strong> The clues are written and checked one
-  by one, so this can take half an hour. This page updates by itself.</p>{{end}}
+{{if $d.Busy}}<p class="msg notice" role="status"><strong>Today's puzzles are on their way.</strong> One fetched from Crosshare comes
+  in a moment; one the AI makes can take up to an hour. This page updates by itself.</p>{{end}}
 {{if $d.CanMake}}{{if .User.IsAdmin}}<form method="post" action="{{$b}}/puzzles/make"><button class="secondary">Make today's puzzles now</button></form>{{end}}{{end}}
 {{range $d.Days}}
 <section class="puzzle-day">
@@ -13,7 +13,7 @@
 </section>
 {{else}}
 {{if $d.Enabled}}<p>The first mini and daily crossword come with your next paper.</p>
-{{else}}<p>A mini and a daily crossword can be made every night, with clues written by your own AI model.
+{{else}}<p>A mini and a daily crossword can come with every paper, from Crosshare or made by your own AI model.
   {{if .User.IsAdmin}}Turn them on in <a href="{{$b}}/settings/ai#puzzles">Settings › AI</a>.{{else}}The administrator can turn them on.{{end}}</p>{{end}}
 {{end}}
 {{end}}

@@ -48,6 +48,7 @@ type puzzleClue struct {
 type puzzleView struct {
 	*store.Puzzle
 	Name, Level, DateLabel string
+	Link                   string // the puzzle's page on Crosshare
 	Rows                   [][]puzzleCell
 	Across, Down           []puzzleClue
 	Size                   int
@@ -68,6 +69,9 @@ func (s *Server) newPuzzleView(p *store.Puzzle, checked bool) (*puzzleView, erro
 	v := &puzzleView{Puzzle: p, Name: puzzleName(p.Kind), Level: puzzle.Level(p.Level).Label(), Size: g.Size, Checked: checked, Full: true}
 	if d, err := time.Parse("2006-01-02", p.Date); err == nil {
 		v.DateLabel = d.Format("Monday, January 2")
+	}
+	if p.Source != "" {
+		v.Link = puzzle.CrosshareLink(p.Source)
 	}
 	nums := map[int]int{}
 	for i, e := range es {
@@ -291,7 +295,7 @@ func (s *Server) savePuzzleSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	err := s.Store.SavePuzzleSettings(r.Context(), store.PuzzleSettings{
-		Enabled: r.PostForm.Get("puzzles") == "1", Model: r.PostForm.Get("puzzle_model")})
+	err := s.Store.SavePuzzleSettings(r.Context(), store.PuzzleSettings{Enabled: r.PostForm.Get("puzzles") == "1",
+		Source: r.PostForm.Get("puzzle_source"), Model: r.PostForm.Get("puzzle_model")})
 	s.afterPost(w, r, "ai", "saved", err)
 }

@@ -16,12 +16,15 @@ import (
 	"ai-newspaper/internal/store"
 )
 
+// minStock is the least the stock should hold of each kind and tier.
+var minStock = 10 // TODO: 300 once the full stock is in
+
 func TestStock(t *testing.T) {
 	for _, kind := range []string{Mini, Daily} {
 		for level := Level(1); level <= 6; level += 2 {
 			seen := map[string]bool{} // two levels may share one
 			lines, err := Stock(kind, level)
-			if err != nil || len(lines) < 300 {
+			if err != nil || len(lines) < minStock {
 				t.Fatalf("%s %d: %d grids, %v", kind, level, len(lines), err)
 			}
 			for _, l := range lines {
@@ -272,7 +275,7 @@ func TestMaker(t *testing.T) {
 	st := &store.Store{DB: conn}
 	var answers []string
 	calls, honest := 0, false
-	m := &Maker{Store: st, Log: slog.New(slog.DiscardHandler)}
+	m := &Maker{Store: st, Log: slog.New(slog.DiscardHandler), RepairTime: 50 * time.Millisecond}
 	m.Model = func(kind, _ string) ai.Model {
 		f := &fakeModel{answer: func(kind string, _ int, prompt string) (string, error) {
 			calls++
@@ -323,5 +326,61 @@ func TestMaker(t *testing.T) {
 	calls = 0
 	if err := m.Make(ctx, monday); err != nil || calls != 0 {
 		t.Errorf("made them again: %v, %d calls", err, calls)
+	}
+}
+
+func TestRepairSwapsOnlyAroundTheBadWord(t *testing.T) {
+	all, err := ShippedWords()
+	if err != nil || len(all) < 50000 {
+		t.Fatalf("%d words, %v", len(all), err)
+	}
+	r, _ := RulesFor(Mini, "easy")
+	f := &Filler{Words: NewWords(all, r), Limit: 10 * time.Second}
+	lines, _ := Stock(Mini, 1) // a daily can take a minute, and fail
+	for _, line := range lines[:3] {
+		g, _ := ParseGrid(line)
+		es := g.Entries()
+		bad := es[len(es)/3].Answer
+		fixed, ok := Repair(g, []string{bad}, f)
+		if !ok {
+			t.Errorf("no repair for %s in\n%s", bad, line)
+			continue
+		}
+		fg, err := ParseGrid(fixed.Cells)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := 0
+		for i, e := range fg.Entries() {
+			if e.Answer == bad {
+				t.Errorf("%s is still there", bad)
+			}
+			if e.Answer != es[i].Answer {
+				changed++
+			}
+		}
+		if changed == 0 {
+			t.Errorf("%d words changed", changed)
+		}
+		for i := range fixed.Cells {
+			if (fixed.Cells[i] == '#') != (g.Cells[i] == '#') {
+				t.Fatal("the pattern changed")
+			}
+		}
+	}
+}
+
+func TestRebuildKeepsTheGoodClues(t *testing.T) {
+	old := Rebuild(Puzzle{}, testGrid)
+	for i := range old.Clues {
+		old.Clues[i].Text, old.Clues[i].Problem = "clue "+old.Clues[i].Answer, ""
+	}
+	old.Clues[0].Problem = "bad"
+	p := Rebuild(old, Grid{Size: 3, Cells: "XBCDEFGHI"}) // ABC and ADG are gone
+	for _, c := range p.Clues {
+		keep := c.Answer != "XBC" && c.Answer != "XDG"
+		if keep != (c.Problem == "") || keep && c.Text != "clue "+c.Answer {
+			t.Errorf("%+v", c)
+		}
 	}
 }

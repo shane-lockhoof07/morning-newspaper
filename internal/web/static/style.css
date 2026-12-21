@@ -120,6 +120,7 @@ button.secondary { background: none; color: var(--ink); border: 1px solid var(--
 .section-intro { font-style: italic; color: var(--muted); margin: -.25rem 0 1rem; }
 .section-note { font: 13px var(--sans); color: var(--muted); margin: -.25rem 0 1rem; }
 .writers { font: 13px/1.5 var(--sans); color: var(--muted); margin: 0 0 .5rem; }
+.puzzle-credit { font: 15px/1.4 var(--sans); margin: -.25rem 0 .75rem; }
 
 .weather { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0 1.5rem;
   padding: .5rem 0 .5rem; }

@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$b := .Base}}{{$p := .Data}}
 <h1 class="puzzle-title">{{$p.Name}} <span class="hint">{{$p.DateLabel}} · {{$p.Level}}</span></h1>
+{{if $p.Link}}<p class="puzzle-credit">{{with $p.Title}}<cite>{{.}}</cite>, by{{else}}By{{end}} {{or $p.Author "a Crosshare constructor"}}</p>{{end}}
 <p class="msg notice{{if not $p.Solved}} hidden{{end}}" id="solved" role="status">{{if $p.Revealed}}Finished, with some letters shown.{{else}}<strong>Solved!</strong> Every letter is right.{{end}}</p>
 {{if and $p.Checked (not $p.Solved)}}<p class="msg {{if $p.Wrong}}error{{else}}notice{{end}}" role="status">{{if $p.Wrong}}{{$p.Wrong}} wrong letter{{if ne $p.Wrong 1}}s{{end}}, marked below.{{else}}Everything so far is right.{{end}}</p>
 {{else if and $p.Full (not $p.Solved)}}<p class="msg notice" role="status">Every square is filled, but something isn't right yet.</p>{{end}}
@@ -26,6 +27,8 @@
     <button name="do" value="reveal" class="link">Show the whole solution</button> ·
     <button name="do" value="clear" class="link danger">Clear the grid</button></details>
 </form>
-<p class="writers">Clues by {{$p.Model}}. They're checked, but an odd one can slip through. <a href="{{$b}}/puzzles/">All puzzles</a></p>
+{{if $p.Link}}<p class="writers">Published free on <a href="{{$p.Link}}" rel="noopener">Crosshare</a>, where you can thank the
+  constructor or solve it there. <a href="{{$b}}/puzzles/">All puzzles</a></p>
+{{else}}<p class="writers">Clues by {{$p.Model}}. They're checked, but an odd one can slip through. <a href="{{$b}}/puzzles/">All puzzles</a></p>{{end}}
 <script src="{{asset $b "puzzle.js"}}" defer></script>
 {{end}}

@@ -239,7 +239,7 @@ func serve(log *slog.Logger) error {
 		Sessions: &auth.Sessions{DB: st.DB, IdleTTL: 30 * 24 * time.Hour, AbsoluteTTL: 90 * 24 * time.Hour,
 			Secure: env("PAPER_SECURE_COOKIES", "true") != "false", Path: base + "/"},
 	}
-	puzzles := &puzzle.Maker{Store: st, Hub: hub(log), Log: log}
+	puzzles := puzzleMaker(st, log)
 	if !demo {
 		srv.Puzzles = puzzles
 	}
@@ -460,8 +460,15 @@ func nightlyOnce(log *slog.Logger) error {
 	}
 	job := &nightly.Job{Store: st, Collect: collect.NewRunner(st, log, env("PAPER_DEMO", "false") == "true"),
 		Build: &edition.Builder{Store: st, Log: log, Hub: hub(log)}, Log: log,
-		Puzzles: &puzzle.Maker{Store: st, Hub: hub(log), Log: log}}
+		Puzzles: puzzleMaker(st, log)}
 	return job.Run(ctx, time.Duration(sc.WaitMinutes)*time.Minute)
+}
+
+// puzzleMaker makes the night's crosswords: from Crosshare, through the same
+// guarded client as the news, or with the AI through model-hub.
+func puzzleMaker(st *store.Store, log *slog.Logger) *puzzle.Maker {
+	return &puzzle.Maker{Store: st, Hub: hub(log), Log: log,
+		Crosshare: &puzzle.Crosshare{Client: collect.NewClient(time.Minute)}}
 }
 
 // makePuzzles makes today's crosswords, those there aren't any of yet.
@@ -477,7 +484,7 @@ func makePuzzles(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return (&puzzle.Maker{Store: st, Hub: hub(log), Log: log}).Make(ctx, time.Now().In(sc.Location()))
+	return puzzleMaker(st, log).Make(ctx, time.Now().In(sc.Location()))
 }
 
 // puzzleSamples writes crosswords from the stock and prints them with their
@@ -488,7 +495,7 @@ func puzzleSamples(log *slog.Logger, args []string) error {
 	day := fs.String("day", "monday", "the weekday whose difficulty to use")
 	minis := fs.Int("minis", 5, "how many 5x5 puzzles")
 	dailies := fs.Int("dailies", 0, "how many 15x15 puzzles")
-	model := fs.String("model", "gemma4:26b", "the model, as model-hub names it")
+	modelName := fs.String("model", "gemma4:26b", "the model, as model-hub names it")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -507,10 +514,9 @@ func puzzleSamples(log *slog.Logger, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	w := &puzzle.Writer{Log: log, Model: func(kind, ref string) ai.Model {
-		return &ai.Queued{Hub: h, Model: *model, Kind: kind, Ref: ref}
-	}}
-	clues, rewritten, failed, start := 0, 0, 0, time.Now()
+	model := func(kind, ref string) ai.Model { return &ai.Queued{Hub: h, Model: *modelName, Kind: kind, Ref: ref} }
+	m := &puzzle.Maker{Hub: h, Log: log}
+	made, failed, start := 0, 0, time.Now()
 	for _, k := range []struct {
 		kind string
 		n    int
@@ -519,28 +525,23 @@ func puzzleSamples(log *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
-		for i := range min(k.n, len(stock)) {
-			g, err := puzzle.ParseGrid(stock[rand.IntN(len(stock))])
-			if err != nil {
-				return err
-			}
+		for i := range k.n {
+			rand.Shuffle(len(stock), func(a, b int) { stock[a], stock[b] = stock[b], stock[a] })
 			name, t := fmt.Sprintf("%s-%s-%d", *day, k.kind, i+1), time.Now()
-			p, err := w.Write(ctx, g, level, "puzzle-sample:"+name)
-			if err != nil {
+			// As the nightly run does it: the same number of grids to try.
+			p, err := m.Build(ctx, model, stock[:min(len(stock), puzzle.GridTries(k.kind))], level, "puzzle-sample:"+name)
+			if errors.Is(err, ai.ErrUnavailable) || ctx.Err() != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
-			for _, c := range p.Clues {
-				clues++
-				if c.Problem != "" {
-					failed++
-				} else if c.Attempts > 1 {
-					rewritten++
-				}
+			if err != nil {
+				failed++
+				fmt.Printf("=== %s FAILED after %s: %v\n\n", name, time.Since(t).Round(time.Second), err)
+				continue
 			}
+			made++
 			fmt.Printf("=== %s (%s)\n%s\n", name, time.Since(t).Round(time.Second), p.Text())
 		}
 	}
-	fmt.Printf("%d clues in %s with %s: %d passed first time, %d after a rewrite, %d failed (marked **)\n",
-		clues, time.Since(start).Round(time.Second), *model, clues-rewritten-failed, rewritten, failed)
+	fmt.Printf("%d puzzles made and %d not, in %s with %s\n", made, failed, time.Since(start).Round(time.Second), *modelName)
 	return nil
 }

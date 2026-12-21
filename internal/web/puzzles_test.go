@@ -70,6 +70,25 @@ func TestPuzzlePage(t *testing.T) {
 	}
 }
 
+func TestACrossharePuzzleCreditsItsAuthor(t *testing.T) {
+	e, c, _ := puzzleEnv(t)
+	ctx := context.Background()
+	p, _ := e.st.PuzzleFor(ctx, "", "2026-12-21", "mini")
+	if err := e.st.SavePuzzle(ctx, store.Puzzle{Date: "2026-12-21", Kind: "daily", Level: 1, Cells: p.Cells, Clues: p.Clues,
+		Source: "abc123", Title: "Starters", Author: "A. Constructor"}); err != nil {
+		t.Fatal(err)
+	}
+	_, page, _ := e.get(c, "/paper/puzzles/2026-12-21/daily")
+	for _, want := range []string{"<cite>Starters</cite>, by A. Constructor", `href="https://crosshare.org/crosswords/abc123"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %s in\n%s", want, page)
+		}
+	}
+	if _, page, _ = e.get(c, puzzlePath); strings.Contains(page, "crosshare.org") || !strings.Contains(page, "Clues by m.") {
+		t.Errorf("the AI's puzzle: %s", page)
+	}
+}
+
 func TestPlayingAPuzzle(t *testing.T) {
 	e, c, id := puzzleEnv(t)
 	ctx := context.Background()
