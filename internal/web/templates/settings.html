@@ -441,6 +441,24 @@
     </div>
     <button>Save schedule</button>
   </form>
+
+  <form method="post" action="{{$b}}/settings/puzzles" class="stack" id="puzzles">
+    <h2>Puzzles</h2>
+    <p class="hint">A mini (5 by 5) and a daily (15 by 15) crossword every night, after the papers: easy on Monday, harder
+      each day to Saturday, and in between on Sunday. They come from <a href="https://crosshare.org/" rel="noopener">Crosshare</a>,
+      a free site where people publish crosswords, picked by how hard its solvers found them. Your AI model can also make them,
+      which takes up to an hour of its time.</p>
+    <label class="choice"><input type="checkbox" name="puzzles" value="1"{{if $d.Puzzles.Enabled}} checked{{end}}> <span>Print the puzzles</span></label>
+    {{$from := $d.Puzzles.From}}
+    <fieldset><legend>Where they come from</legend>
+      <label class="choice"><input type="radio" name="puzzle_source" value="crosshare"{{if eq $from "crosshare"}} checked{{end}}> <span>Crosshare, and made by the AI on a night it has none</span></label>
+      <label class="choice"><input type="radio" name="puzzle_source" value="crosshare-only"{{if eq $from "crosshare-only"}} checked{{end}}> <span>Only Crosshare</span></label>
+      <label class="choice"><input type="radio" name="puzzle_source" value="ai"{{if eq $from "ai"}} checked{{end}}> <span>Always made by the AI</span></label>
+    </fieldset>
+    <label>Model for the AI's clues <span class="hint">A bigger model writes better ones: gemma4:26b does well. Empty: the writing model.</span>
+      <input name="puzzle_model" list="local-models" placeholder="e.g. gemma4:26b" value="{{or (index $f "puzzle_model") $d.Puzzles.Model}}"></label>
+    <button>Save puzzles</button>
+  </form>
 </section>
 {{end}}
 

@@ -13,6 +13,10 @@
 //	paper snapshot --dir /backup
 //	                           copy the database there while the app runs (what the
 //	                           nightly backup does)
+//	paper puzzles              make today's crosswords now, if they're turned on
+//	paper puzzle-samples [--day monday] [--minis 5] [--dailies 0] [--model gemma4:26b]
+//	                           write sample crosswords as hard as that day's through
+//	                           model-hub's queue and print them (no database)
 //	paper new-master-key       print a key for PAPER_MASTER_KEYS
 //	paper version              print the version
 //
@@ -26,7 +30,8 @@
 //	FORWARDED_HOPS        trusted reverse proxies in front (0)
 //	PAPER_DEMO            "true" seeds a demo account and never calls out
 //	OUTBOUND_ALLOW_HOSTS  private hosts the server may call (e.g. your Ollama PC)
-//	PAPER_MODELHUB_URL    optional model-hub server that AI jobs are reported to
+//	PAPER_MODELHUB_URL    optional model-hub server that AI jobs are reported to, and
+//	                      whose queue runs the model for crossword clues
 //	PAPER_MODELHUB_TOKEN  its app token (model-hub client-add <app> --role app)
 //	PAPER_UPDATER_URL     optional app-updater server: the Update button in Settings
 //	PAPER_UPDATER_TOKEN   this app's token for it
@@ -41,6 +46,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -53,6 +59,7 @@ import (
 
 	"golang.org/x/term"
 
+	"ai-newspaper/internal/ai"
 	"ai-newspaper/internal/auth"
 	"ai-newspaper/internal/backup"
 	"ai-newspaper/internal/collect"
@@ -62,6 +69,7 @@ import (
 	"ai-newspaper/internal/modelhub"
 	"ai-newspaper/internal/nightly"
 	"ai-newspaper/internal/notify"
+	"ai-newspaper/internal/puzzle"
 	"ai-newspaper/internal/store"
 	"ai-newspaper/internal/updater"
 	"ai-newspaper/internal/web"
@@ -104,12 +112,16 @@ func main() {
 		err = createUser(log, args)
 	case "snapshot":
 		err = snapshot(log, args)
+	case "puzzles":
+		err = makePuzzles(log)
+	case "puzzle-samples":
+		err = puzzleSamples(log, args)
 	case "version":
 		fmt.Println(version)
 	case "new-master-key":
 		fmt.Println("1:" + crypto.NewKey())
 	default:
-		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, new-master-key, version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, migrate, create-user, snapshot, puzzles, puzzle-samples, new-master-key, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -227,6 +239,10 @@ func serve(log *slog.Logger) error {
 		Sessions: &auth.Sessions{DB: st.DB, IdleTTL: 30 * 24 * time.Hour, AbsoluteTTL: 90 * 24 * time.Hour,
 			Secure: env("PAPER_SECURE_COOKIES", "true") != "false", Path: base + "/"},
 	}
+	puzzles := puzzleMaker(st, log)
+	if !demo {
+		srv.Puzzles = puzzles
+	}
 	srv.Version, srv.UpdateCommand = version, os.Getenv("PAPER_UPDATE_COMMAND")
 	if u, t := os.Getenv("PAPER_UPDATER_URL"), os.Getenv("PAPER_UPDATER_TOKEN"); u != "" && t != "" && !demo {
 		srv.Updater = updater.New(u, t)
@@ -241,7 +257,7 @@ func serve(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if !demo {
-		job := &nightly.Job{Store: st, Collect: runner, Build: builder, Log: log,
+		job := &nightly.Job{Store: st, Collect: runner, Build: builder, Log: log, Puzzles: puzzles,
 			Notify: func(ctx context.Context, userID, _ string) {
 				if err := notifier.ForUser(ctx, st, userID); err != nil {
 					log.Warn("notify", "user", userID, "err", err)
@@ -383,8 +399,17 @@ func seedDemo(st *store.Store, runner *collect.Runner, builder *edition.Builder)
 		return err
 	}
 	runner.RunAll(ctx, sources, 2)
-	_, err = builder.BuildToday(ctx, id)
-	return err
+	date, err := builder.BuildToday(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := st.SavePuzzleSettings(ctx, store.PuzzleSettings{Enabled: true}); err != nil {
+		return err
+	}
+	return st.SavePuzzle(ctx, store.Puzzle{Date: date, Kind: puzzle.Mini, Level: 1, Model: "a person",
+		Cells: "#MESHMILLEALIENGAZESSNAP#", Clues: []string{
+			"Fabric of a screen door", "Thousand, in French", "Visitor from another planet", "Looks long and steadily", "Break, as a twig",
+			"Fashion capital of Italy", "___ Doolittle, \"My Fair Lady\" flower seller", "Eight hours a night, ideally", "Egg layers", "Newsstand buys, for short"}})
 }
 
 // buildEditions makes today's paper for every active user from what has
@@ -434,6 +459,89 @@ func nightlyOnce(log *slog.Logger) error {
 		return err
 	}
 	job := &nightly.Job{Store: st, Collect: collect.NewRunner(st, log, env("PAPER_DEMO", "false") == "true"),
-		Build: &edition.Builder{Store: st, Log: log, Hub: hub(log)}, Log: log}
+		Build: &edition.Builder{Store: st, Log: log, Hub: hub(log)}, Log: log,
+		Puzzles: puzzleMaker(st, log)}
 	return job.Run(ctx, time.Duration(sc.WaitMinutes)*time.Minute)
+}
+
+// puzzleMaker makes the night's crosswords: from Crosshare, through the same
+// guarded client as the news, or with the AI through model-hub.
+func puzzleMaker(st *store.Store, log *slog.Logger) *puzzle.Maker {
+	return &puzzle.Maker{Store: st, Hub: hub(log), Log: log,
+		Crosshare: &puzzle.Crosshare{Client: collect.NewClient(time.Minute)}}
+}
+
+// makePuzzles makes today's crosswords, those there aren't any of yet.
+func makePuzzles(log *slog.Logger) error {
+	st, err := openDB(log)
+	if err != nil {
+		return err
+	}
+	defer st.DB.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), puzzle.TimeLimit)
+	defer cancel()
+	sc, err := st.Schedule(ctx)
+	if err != nil {
+		return err
+	}
+	return puzzleMaker(st, log).Make(ctx, time.Now().In(sc.Location()))
+}
+
+// puzzleSamples writes crosswords from the stock and prints them with their
+// answers, so a person can judge the clues. Each is printed as soon as it's
+// done.
+func puzzleSamples(log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("puzzle-samples", flag.ContinueOnError)
+	day := fs.String("day", "monday", "the weekday whose difficulty to use")
+	minis := fs.Int("minis", 5, "how many 5x5 puzzles")
+	dailies := fs.Int("dailies", 0, "how many 15x15 puzzles")
+	modelName := fs.String("model", "gemma4:26b", "the model, as model-hub names it")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	h := hub(log)
+	if h == nil {
+		return errors.New("set PAPER_MODELHUB_URL and PAPER_MODELHUB_TOKEN: the clues are written through model-hub's queue")
+	}
+	level := puzzle.Level(0)
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(d.String(), *day) {
+			level = puzzle.LevelFor(d)
+		}
+	}
+	if level == 0 {
+		return errors.New("--day is a weekday, such as monday")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	model := func(kind, ref string) ai.Model { return &ai.Queued{Hub: h, Model: *modelName, Kind: kind, Ref: ref} }
+	m := &puzzle.Maker{Hub: h, Log: log}
+	made, failed, start := 0, 0, time.Now()
+	for _, k := range []struct {
+		kind string
+		n    int
+	}{{puzzle.Mini, *minis}, {puzzle.Daily, *dailies}} {
+		stock, err := puzzle.Stock(k.kind, level)
+		if err != nil {
+			return err
+		}
+		for i := range k.n {
+			rand.Shuffle(len(stock), func(a, b int) { stock[a], stock[b] = stock[b], stock[a] })
+			name, t := fmt.Sprintf("%s-%s-%d", *day, k.kind, i+1), time.Now()
+			// As the nightly run does it: the same number of grids to try.
+			p, err := m.Build(ctx, model, stock[:min(len(stock), puzzle.GridTries(k.kind))], level, "puzzle-sample:"+name)
+			if errors.Is(err, ai.ErrUnavailable) || ctx.Err() != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if err != nil {
+				failed++
+				fmt.Printf("=== %s FAILED after %s: %v\n\n", name, time.Since(t).Round(time.Second), err)
+				continue
+			}
+			made++
+			fmt.Printf("=== %s (%s)\n%s\n", name, time.Since(t).Round(time.Second), p.Text())
+		}
+	}
+	fmt.Printf("%d puzzles made and %d not, in %s with %s\n", made, failed, time.Since(start).Round(time.Second), *modelName)
+	return nil
 }

@@ -140,6 +140,7 @@ type settingsData struct {
 	Users   []store.User
 
 	Schedule    store.Schedule
+	Puzzles     store.PuzzleSettings
 	Notify      *store.Notify
 	CanNotify   bool
 	LocalModels []string // installed on the AI computer
@@ -264,6 +265,9 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, tabID st
 	case "ai":
 		if d.AI, err = s.Store.AISettings(ctx); err == nil {
 			d.Schedule, err = s.Store.Schedule(ctx)
+		}
+		if err == nil {
+			d.Puzzles, err = s.Store.PuzzleSettings(ctx)
 		}
 		if err == nil && d.AI.LocalURL != "" {
 			o := ai.NewOllama(d.AI.LocalURL, d.AI.LocalModel)

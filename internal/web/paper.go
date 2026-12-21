@@ -31,6 +31,7 @@ type editionView struct {
 	IsHome       bool           // shown as the home page
 	DateLabel    string         // the paper's date, "Wednesday, December 9"
 	SenderHidden bool           // a sender was just hidden
+	Puzzles      []puzzleLink   // the day's crosswords
 }
 
 // readerLoc is the reader's time zone (UTC if unset or unknown).
@@ -128,6 +129,14 @@ func (s *Server) showEdition(w http.ResponseWriter, r *http.Request, date, today
 				v.NoNews = false
 			}
 		}
+	}
+	ps, err := s.Store.PuzzlesFor(ctx, u.ID, date, 2)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, p := range ps {
+		v.Puzzles = append(v.Puzzles, linkTo(p))
 	}
 	writers := map[string]bool{}
 	for i, sec := range e.Sections {

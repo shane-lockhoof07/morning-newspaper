@@ -159,6 +159,15 @@
 {{end}}
 {{end}}
 
+{{with $v.Puzzles}}
+<section class="puzzles" aria-label="Puzzles">
+  <h2 class="section-head">Puzzles</h2>
+  <ul class="puzzle-links">{{range .}}
+    <li><a href="{{$b}}/puzzles/{{.Date}}/{{.Kind}}">{{.Name}}</a> <span class="hint">{{.Level}}{{with .State}} · {{.}}{{end}}</span></li>{{end}}
+  </ul>
+</section>
+{{end}}
+
 <footer class="edition-foot">
   {{if $v.Writers}}<p class="writers">Chosen and summarised by {{range $i, $w := $v.Writers}}{{if $i}} and {{end}}{{$w}}{{end}}. Summaries can contain mistakes: the full story is one tap away.</p>{{end}}
   {{if $v.IsToday}}
