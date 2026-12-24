@@ -229,13 +229,24 @@ func (w *writer) embed(ctx context.Context, texts []string) ([][]float32, error)
 	for start := 0; start < len(missing); start += 64 {
 		end := min(start+64, len(missing))
 		var got [][]float32
-		err := w.b.Hub.Track(ctx, "paper:"+w.userID+":"+w.date+":rank", "embed", "ollama", w.embedModel, jobReason, func() error {
-			ectx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			defer cancel()
-			var err error
-			got, err = w.embedder.Embed(ectx, w.embedModel, missing[start:end])
-			return err
-		})
+		ref := "paper:" + w.userID + ":" + w.date + ":rank"
+		var err error
+		if q, ok := w.embedder.(*ai.Queued); ok {
+			// model-hub logs a queued call as a job by itself.
+			job := *q
+			job.Ref = ref
+			ectx, cancel := context.WithTimeout(ctx, queuedLimit)
+			got, err = job.Embed(ectx, w.embedModel, missing[start:end])
+			cancel()
+		} else {
+			err = w.b.Hub.Track(ctx, ref, "embed", "ollama", w.embedModel, jobReason, func() error {
+				ectx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+				defer cancel()
+				var err error
+				got, err = w.embedder.Embed(ectx, w.embedModel, missing[start:end])
+				return err
+			})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -371,5 +382,5 @@ func (b *Builder) models(ctx context.Context) (Models, error) {
 	if b.Models != nil {
 		return b.Models(ctx)
 	}
-	return LoadModels(ctx, b.Store)
+	return LoadModels(ctx, b.Store, b.Hub)
 }

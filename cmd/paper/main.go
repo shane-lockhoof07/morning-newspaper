@@ -31,7 +31,8 @@
 //	PAPER_DEMO            "true" seeds a demo account and never calls out
 //	OUTBOUND_ALLOW_HOSTS  private hosts the server may call (e.g. your Ollama PC)
 //	PAPER_MODELHUB_URL    optional model-hub server that AI jobs are reported to, and
-//	                      whose queue runs the model for crossword clues
+//	                      whose GPU queue runs every local model call (paper,
+//	                      learned note, embeddings, crossword clues)
 //	PAPER_MODELHUB_TOKEN  its app token (model-hub client-add <app> --role app)
 //	PAPER_UPDATER_URL     optional app-updater server: the Update button in Settings
 //	PAPER_UPDATER_TOKEN   this app's token for it

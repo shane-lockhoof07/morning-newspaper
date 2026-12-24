@@ -11,9 +11,37 @@ import (
 	"ai-newspaper/internal/store"
 )
 
-// Every model call is reported to model-hub (when Builder.Hub is set) as a
-// job. Its ref names the paper section or note it worked on, never the
-// content, and a failure's reason is a short phrase with no user content.
+// With model-hub set up (Builder.Hub), every local model call (writing and
+// embeddings) goes through its GPU queue, at bulk priority, and model-hub
+// logs each as a job by itself. Every other model call (the cloud's, or the
+// local model's when there's no queue) is reported to it with Hub.Track. A
+// job's ref names the paper section or note it worked on, never the content,
+// and a failure's reason is a short phrase with no user content.
+
+// queuedLimit is how long one queued call may take, waiting included: the
+// queue may be finishing another model's run (up to 30 minutes in
+// model-hub) or waking the GPU machine before this one starts.
+const queuedLimit = 45 * time.Minute
+
+// queuedLocal is the reader's own model through model-hub's GPU queue.
+type queuedLocal struct{ q ai.Queued }
+
+func (l *queuedLocal) Provider() string { return l.q.Provider() }
+func (l *queuedLocal) Name() string     { return l.q.Name() }
+func (l *queuedLocal) Generate(ctx context.Context, r ai.Request) (string, error) {
+	return l.q.Generate(ctx, r)
+}
+
+// WaitUntilUp has nothing to wait for: model-hub wakes the GPU machine for
+// a queued call, and a call waits in the queue until then.
+func (l *queuedLocal) WaitUntilUp(context.Context, time.Duration) error { return nil }
+
+// job is the model for one call, named for model-hub's job log.
+func (l *queuedLocal) job(kind, ref string) ai.Model {
+	q := l.q
+	q.Kind, q.Ref = kind, ref
+	return &q
+}
 
 // errBadReply marks a reply the model gave that wasn't the JSON asked for.
 var errBadReply = errors.New("bad reply from model")
@@ -90,7 +118,8 @@ const BigModel = 7 << 30
 
 // ReleaseBigModel unloads the writing model at the end of the overnight run
 // if it's a big one, so it doesn't hold the GPU into the morning (model-hub's
-// rules). A fast model stays loaded for ai.KeepAlive.
+// rules). A fast model stays loaded for ai.KeepAlive. Through model-hub's
+// queue there is nothing to do: model-hub unloads big models itself.
 func (b *Builder) ReleaseBigModel(ctx context.Context) {
 	m, err := b.models(ctx)
 	if err != nil {

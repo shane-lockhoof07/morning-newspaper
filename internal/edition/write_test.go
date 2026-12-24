@@ -401,3 +401,162 @@ func TestListingsAreShownAtLengthWithinTheSectionsRoom(t *testing.T) {
 		t.Errorf("listings %d, %d", room[12], room[14])
 	}
 }
+
+// queueFake is model-hub with its GPU queue: queued chat calls are answered
+// by model, embeddings with one small vector per text. Track's job reports
+// (/api/jobs) are recorded apart.
+type queueFake struct {
+	model    *fakeModel
+	mu       sync.Mutex
+	requests []map[string]any
+	jobs     int
+}
+
+func (f *queueFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var in map[string]any
+	json.NewDecoder(r.Body).Decode(&in)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.URL.Path == "/api/jobs" {
+		f.jobs++
+		w.WriteHeader(201)
+		fmt.Fprintf(w, `{"id": %d}`, f.jobs)
+		return
+	}
+	if r.Method != "POST" || r.URL.Path != "/api/requests" {
+		http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, 400)
+		return
+	}
+	f.requests = append(f.requests, in)
+	body := in["body"].(map[string]any)
+	var result any
+	switch in["endpoint"] {
+	case "embed":
+		var vecs [][]float32
+		for i := range body["input"].([]any) {
+			vecs = append(vecs, []float32{1, float32(i % 3)})
+		}
+		result = map[string]any{"embeddings": vecs}
+	default:
+		msgs := body["messages"].([]any)
+		reply, _ := f.model.Generate(r.Context(), ai.Request{
+			System: msgs[0].(map[string]any)["content"].(string), Prompt: msgs[1].(map[string]any)["content"].(string)})
+		result = map[string]any{"message": map[string]any{"content": reply}}
+	}
+	w.WriteHeader(202)
+	json.NewEncoder(w).Encode(map[string]any{"id": len(f.requests), "state": "done", "result": result})
+}
+
+func TestEditionCallsGoThroughModelHubQueue(t *testing.T) {
+	st, u, date := writeEnv(t, "off")
+	ctx := context.Background()
+	// Ollama itself must never be called: model-hub's queue runs the calls.
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("called Ollama directly: %s %s", r.Method, r.URL.Path)
+		http.Error(w, "no", 500)
+	}))
+	defer ollama.Close()
+	if err := st.SaveAISettings(ctx, store.AISettings{LocalURL: ollama.URL, LocalModel: "gemma4:26b", EmbedModel: "nomic-embed-text"}, "", false); err != nil {
+		t.Fatal(err)
+	}
+	f := &queueFake{model: &fakeModel{provider: "local"}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	b := &Builder{Store: st, Now: func() time.Time { return now }, Hub: modelhub.New(srv.URL, "mh_t", nil)}
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto, Wait: time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := st.EditionByDate(ctx, u, date)
+	for _, s := range ed.Sections {
+		if s.NeedsAI && (s.Status != "ok" || s.Provider != "local" || s.Model != "gemma4:26b") {
+			t.Errorf("section %s: %s %s %s", s.Kind, s.Status, s.Provider, s.Model)
+		}
+	}
+	chats := 0
+	for i, r := range f.requests {
+		body := r["body"].(map[string]any)
+		ref, _ := r["ref"].(string)
+		if r["priority"] != "bulk" || !strings.HasPrefix(ref, "paper:"+u+":"+date+":") {
+			t.Errorf("request %d: %v", i, r)
+		}
+		switch r["endpoint"] {
+		case "chat":
+			chats++
+			if r["model"] != "gemma4:26b" || r["kind"] != "write" || body["think"] != false || body["format"] == nil {
+				t.Errorf("chat request %d: %v", i, r)
+			}
+		case "embed":
+			if r["model"] != "nomic-embed-text" || r["kind"] != "embed" || !strings.HasSuffix(ref, ":rank") {
+				t.Errorf("embed request %d: %v", i, r)
+			}
+		default:
+			t.Errorf("request %d endpoint %v", i, r["endpoint"])
+		}
+	}
+	if embeds := len(f.requests) - chats; embeds == 0 {
+		t.Error("no queued embeddings")
+	}
+	if chats < 2 || chats != len(f.model.prompts) {
+		t.Errorf("%d queued chats for %d model calls", chats, len(f.model.prompts))
+	}
+	if f.jobs != 0 {
+		t.Errorf("%d queued calls also reported with Track", f.jobs)
+	}
+
+	// The learned note goes the same way.
+	f.requests = nil
+	for _, s := range ed.Sections {
+		for _, a := range s.Articles {
+			st.RecordFeedback(ctx, u, a.ID, "up")
+		}
+	}
+	if err := b.Learn(ctx, u, Auto); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.requests); n != 1 || f.requests[0]["kind"] != "learn" || f.requests[0]["ref"] != "learned-note:"+u || f.requests[0]["priority"] != "bulk" {
+		t.Errorf("learn requests %v", f.requests)
+	}
+	// model-hub unloads big models itself.
+	b.ReleaseBigModel(ctx)
+	if f.jobs != 0 {
+		t.Errorf("%d queued calls also reported with Track", f.jobs)
+	}
+}
+
+func TestEditionFallsBackToCloudWhenTheQueueIsDown(t *testing.T) {
+	st, u, date := writeEnv(t, "all")
+	ctx := context.Background()
+	st.SaveAISettings(ctx, store.AISettings{LocalURL: "http://127.0.0.1:1", LocalModel: "m"}, "", false)
+	// model-hub hangs up on every request.
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _, _ := w.(http.Hijacker).Hijack()
+		c.Close()
+	}))
+	defer down.Close()
+	hub := modelhub.New(down.URL, "mh_t", nil)
+	m, err := LoadModels(ctx, st, hub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Local.(*queuedLocal); !ok {
+		t.Fatalf("local model %T, want queued", m.Local)
+	}
+	if m, _ := LoadModels(ctx, st, nil); m.Local == nil || m.Local.(*ai.Ollama) == nil {
+		t.Fatalf("without model-hub: %T", m.Local)
+	}
+	cloud := &fakeModel{provider: "cloud"}
+	m.Cloud = cloud
+	b := &Builder{Store: st, Now: func() time.Time { return now }, Hub: hub,
+		Models: func(context.Context) (Models, error) { return m, nil }}
+	wctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := b.Write(wctx, u, date, WriteOptions{Provider: Auto}); err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := st.EditionByDate(ctx, u, date)
+	for _, s := range ed.Sections {
+		if s.NeedsAI && (s.Status != "ok" || s.Provider != "cloud") {
+			t.Errorf("section %s: %s %s", s.Kind, s.Status, s.Provider)
+		}
+	}
+}

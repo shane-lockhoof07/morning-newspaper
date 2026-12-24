@@ -38,3 +38,26 @@ func TestQueuedModel(t *testing.T) {
 		t.Errorf("down: %v", err)
 	}
 }
+
+func TestQueuedEmbed(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&sent)
+		w.WriteHeader(202)
+		w.Write([]byte(`{"id":1,"state":"done","result":{"embeddings":[[1,2],[3,4]]}}`))
+	}))
+	defer srv.Close()
+	q := &Queued{Hub: modelhub.New(srv.URL, "mh_t", nil), Model: "nomic-embed-text", Ref: "paper:u:d:rank"}
+	got, err := q.Embed(context.Background(), "nomic-embed-text", []string{"a", "b"})
+	if err != nil || len(got) != 2 || got[1][1] != 4 {
+		t.Fatalf("%v %v", got, err)
+	}
+	body := sent["body"].(map[string]any)
+	if sent["endpoint"] != "embed" || sent["kind"] != "embed" || sent["priority"] != "bulk" || sent["ref"] != "paper:u:d:rank" ||
+		body["model"] != "nomic-embed-text" || len(body["input"].([]any)) != 2 {
+		t.Errorf("sent %v", sent)
+	}
+	if _, err := q.Embed(context.Background(), "nomic-embed-text", []string{"a"}); err == nil {
+		t.Error("2 vectors for 1 text: no error")
+	}
+}

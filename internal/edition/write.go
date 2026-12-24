@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ai-newspaper/internal/ai"
+	"ai-newspaper/internal/modelhub"
 	"ai-newspaper/internal/store"
 )
 
@@ -29,18 +30,29 @@ type LocalModel interface {
 	WaitUntilUp(ctx context.Context, every time.Duration) error
 }
 
-// LoadModels builds the writers from the server's AI settings.
-func LoadModels(ctx context.Context, st *store.Store) (Models, error) {
+// LoadModels builds the writers from the server's AI settings. With hub,
+// the local models are called through model-hub's GPU queue, like the
+// crossword's; without it (no model-hub set up), straight to Ollama.
+func LoadModels(ctx context.Context, st *store.Store, hub *modelhub.Hub) (Models, error) {
 	var m Models
 	a, err := st.AISettings(ctx)
 	if err != nil {
 		return m, err
 	}
 	if a.LocalURL != "" && a.LocalModel != "" {
-		m.Local = ai.NewOllama(a.LocalURL, a.LocalModel)
+		if hub != nil {
+			m.Local = &queuedLocal{ai.Queued{Hub: hub, Model: a.LocalModel, Priority: modelhub.Bulk}}
+		} else {
+			m.Local = ai.NewOllama(a.LocalURL, a.LocalModel)
+		}
 	}
 	if a.LocalURL != "" && a.EmbedModel != "" {
-		m.Embed, m.EmbedModel = ai.NewOllama(a.LocalURL, a.EmbedModel), a.EmbedModel
+		if hub != nil {
+			m.Embed = &ai.Queued{Hub: hub, Model: a.EmbedModel, Priority: modelhub.Bulk, Kind: "embed"}
+		} else {
+			m.Embed = ai.NewOllama(a.LocalURL, a.EmbedModel)
+		}
+		m.EmbedModel = a.EmbedModel
 	}
 	if a.CloudConfigured() {
 		key, err := st.CloudKey(ctx)
@@ -88,11 +100,7 @@ type WriteOptions struct {
 // its plain version, marked failed (or fallback when no model is set up).
 func (b *Builder) Write(ctx context.Context, userID, date string, opt WriteOptions) error {
 	log := b.log()
-	models := b.Models
-	if models == nil {
-		models = func(ctx context.Context) (Models, error) { return LoadModels(ctx, b.Store) }
-	}
-	m, err := models(ctx)
+	m, err := b.models(ctx)
 	if err != nil {
 		return err
 	}
@@ -228,27 +236,42 @@ func (w *writer) generate(ctx context.Context, ref, kind string, private bool, r
 	if w.opt.Provider != Cloud && w.localErr != nil {
 		why = append(why, explainLocal(w.localErr))
 	}
+	call := func(m ai.Model, limit time.Duration) error {
+		gctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		reply, err := m.Generate(gctx, req)
+		if err == nil {
+			if derr := decode(reply); derr != nil {
+				err = fmt.Errorf("%w: %w", errBadReply, derr)
+			}
+		}
+		return err
+	}
 	for _, m := range tries {
 		start := time.Now()
-		err := w.b.Hub.Track(ctx, ref, kind, hubProvider(m), m.Name(), jobReason, func() error {
-			gctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-			defer cancel()
-			reply, err := m.Generate(gctx, req)
-			if err == nil {
-				if derr := decode(reply); derr != nil {
-					err = fmt.Errorf("%w: %w", errBadReply, derr)
-				}
-			}
-			return err
-		})
+		var err error
+		if q, ok := m.(*queuedLocal); ok {
+			// model-hub logs a queued call as a job by itself.
+			err = call(q.job(kind, ref), queuedLimit)
+		} else {
+			err = w.b.Hub.Track(ctx, ref, kind, hubProvider(m), m.Name(), jobReason, func() error {
+				return call(m, 15*time.Minute)
+			})
+		}
 		w.b.log().Info("generate", "provider", m.Provider(), "model", m.Name(), "took", time.Since(start).Round(time.Millisecond), "err", err)
 		if err == nil {
 			return m, nil
 		}
 		if m.Provider() == "local" {
 			why = append(why, "Your own model failed: "+clipErr(err))
-			if errors.Is(err, ai.ErrUnavailable) {
+			_, queued := m.(*queuedLocal)
+			switch {
+			case errors.Is(err, ai.ErrUnavailable):
 				w.localErr = err // don't wait on it again for every section
+			case queued && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+				// The queue didn't get to it in time: the next section
+				// would wait just as long.
+				w.localErr = fmt.Errorf("%w: model-hub's queue didn't run it within %s", ai.ErrUnavailable, queuedLimit)
 			}
 		} else {
 			why = append(why, "The cloud model failed: "+clipErr(err))
