@@ -1,0 +1,82 @@
+# Before/after screenshots of the demo for a PR that changes how the app looks.
+#
+# This job builds and runs the PR's code, so it holds nothing that can write:
+# a read-only token and no secrets. It only uploads the images as an artifact.
+# screenshots-post.yml, which never runs PR code, checks them and posts them.
+# Which pages: .github/screenshots/select.mjs and pages.json.
+name: Screenshots
+
+on:
+  pull_request:
+    paths:
+      - "internal/web/**"
+      - ".github/screenshots/**"
+      - ".github/workflows/screenshots.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: after
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test the page picker and pages.json
+        run: node --test after/.github/screenshots/select.test.mjs
+
+      - name: Which pages changed
+        id: pages
+        working-directory: after
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -t changed < <(git diff --name-only "$BASE"...HEAD)
+          pages="$(node .github/screenshots/select.mjs . "${changed[@]}")"
+          echo "pages: $pages"
+          echo "list=$(jq -r 'join(" ")' <<<"$pages")" >> "$GITHUB_OUTPUT"
+
+      - name: Install the screenshot tools
+        if: steps.pages.outputs.list != ''
+        working-directory: after/.github/screenshots
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: After (this PR)
+        if: steps.pages.outputs.list != ''
+        env:
+          PAGES: ${{ steps.pages.outputs.list }}
+        run: bash after/.github/screenshots/demo.sh after after "$PWD/shots" $PAGES
+
+      - name: Before (the base branch)
+        if: steps.pages.outputs.list != ''
+        env:
+          PAGES: ${{ steps.pages.outputs.list }}
+        run: bash after/.github/screenshots/demo.sh before before "$PWD/shots" $PAGES
+
+      - uses: actions/upload-artifact@v4
+        if: steps.pages.outputs.list != ''
+        with:
+          name: screenshots
+          path: shots/*.webp
+          retention-days: 7
+          if-no-files-found: error
