@@ -1,0 +1,11 @@
+# The demo for screenshots: canned items, nothing fetched, no model. demo.sh
+# sets the project directory to the checkout to build.
+services:
+  paper:
+    build: .
+    read_only: true
+    tmpfs: ["/tmp", "/var/lib/paper:uid=65532,gid=65532"]
+    environment:
+      PAPER_DEMO: "true"
+      PAPER_SECURE_COOKIES: "false"
+    ports: ["127.0.0.1:${SHOTS_PORT:-8080}:8080"]

@@ -1,0 +1,27 @@
+{
+  "_comment": "Pages the screenshot workflow can take. A page is taken when its 'view', anything the view imports, or one of its 'files' (a path, or a folder ending in /) changed. 'click' presses the button, tab or link with that exact text first, or each in a list in turn; 'css=...' for anything else. 'wide' adds a 1280px shot. 'default' is used when a 'global' file, which every page uses, changed.",
+  "default": ["today", "puzzles"],
+  "max": 3,
+  "global": ["internal/web/templates/layout.html", "internal/web/static/style.css"],
+  "signIn": {
+    "path": "/login",
+    "form": true,
+    "accounts": {
+      "default": {"username": "demo", "password": "demo-password"}
+    }
+  },
+  "pages": [
+    {"name": "today", "route": "/", "view": "internal/web/templates/edition.html", "files": ["internal/web/paper.go"], "wide": true},
+    {"name": "back-issues", "route": "/editions/", "view": "internal/web/templates/editions.html"},
+    {"name": "puzzles", "route": "/puzzles/", "view": "internal/web/templates/puzzles.html", "wide": true},
+    {"name": "puzzle", "route": "/puzzles/{today}/mini", "view": "internal/web/templates/puzzle.html", "files": ["internal/web/static/puzzle.js"], "wide": true},
+    {"name": "puzzle-print", "route": "/puzzles/{today}/print", "view": "internal/web/templates/print.html", "files": ["internal/web/print.go", "internal/web/static/print.css"], "wide": true},
+    {"name": "e-reader", "route": "/eink/", "view": "internal/web/templates/eink.html", "files": ["internal/web/reader.go", "internal/web/static/eink.css"]},
+    {"name": "interests", "route": "/settings/interests", "view": "internal/web/templates/settings.html", "files": ["internal/web/interests.go"], "wide": true},
+    {"name": "sources", "route": "/settings/sources", "view": "internal/web/templates/settings.html"},
+    {"name": "preferences", "route": "/settings/preferences", "view": "internal/web/templates/settings.html"},
+    {"name": "google", "route": "/settings/google", "files": ["internal/web/google.go"]},
+    {"name": "users", "route": "/settings/users", "files": ["internal/web/invites.go"]},
+    {"name": "privacy", "route": "/privacy", "view": "internal/web/templates/privacy.html"}
+  ]
+}

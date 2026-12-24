@@ -1,0 +1,61 @@
+# Keeps the `screenshots` branch small: weekly, it is rebuilt as one commit
+# holding only open PRs' images, and force-pushed (that branch only; main is
+# protected). If images were posted meanwhile, the push is refused and nothing
+# is lost; the next run prunes. Closed PRs' comments then show broken images,
+# which is fine.
+# Run it by hand with "dry run" to see what it would remove.
+name: Screenshots (prune)
+
+on:
+  schedule:
+    - cron: "17 9 * * 0" # Sundays, 09:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be removed
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: screenshots-branch
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - name: Rebuild the branch with open PRs only
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git ls-remote --exit-code --heads "$url" screenshots >/dev/null ||
+              { echo "no screenshots branch yet"; exit 0; }
+          git clone -q --depth 1 --branch screenshots "$url" shots
+          cd shots
+          old="$(git rev-parse HEAD)"
+          shopt -s nullglob
+          open="$(gh pr list -R "$REPO" --state open --limit 500 --json number -q '.[].number')"
+          echo "before: $(du -sh --exclude=.git . | cut -f1)"
+          for d in pr-*/; do
+              n="${d#pr-}"; n="${n%/}"
+              grep -qx "$n" <<<"$open" && continue
+              echo "remove $d"
+              rm -rf "$d"
+          done
+          echo "after: $(du -sh --exclude=.git . | cut -f1)"
+          [[ "$DRY_RUN" == true ]] && { echo "dry run: nothing pushed"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan fresh
+          git add -A
+          git commit -q --allow-empty -m "Screenshots of open PRs ($(date -u +%F))"
+          git push -q --force-with-lease="screenshots:$old" origin fresh:screenshots

@@ -1,0 +1,10 @@
+{
+  "name": "pr-screenshots",
+  "private": true,
+  "type": "module",
+  "description": "Before/after screenshots of the demo for PRs: see .github/workflows/screenshots.yml",
+  "dependencies": {
+    "playwright": "1.66.1",
+    "sharp": "0.35.6"
+  }
+}

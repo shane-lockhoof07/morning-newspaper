@@ -1,0 +1,142 @@
+# Posts the images screenshots.yml made, as one comment on the PR.
+#
+# Runs with write access, so it never checks out or runs the PR's code. The
+# artifact is untrusted: only .webp files with the expected names, sizes and
+# signature are taken. They go to the `screenshots` branch (pr-<n>/<sha>/),
+# which screenshots-prune.yml keeps small. The PR number and commit come from
+# GitHub's event, not from the artifact.
+#
+# workflow_run only starts from the copy of this file on the default branch.
+name: Screenshots (post)
+
+on:
+  workflow_run:
+    workflows: [Screenshots]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+# One group per PR branch. A group keeps only one run waiting, so a group shared
+# by all PRs drops some when several finish together. Pushes that collide on the
+# screenshots branch are retried below.
+concurrency:
+  group: screenshots-post-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+    steps:
+      - name: Find the PR and the images
+        id: find
+        run: |
+          set -euo pipefail
+          if [[ -z "$PR" ]]; then
+              PR="$(gh api "repos/$REPO/commits/$SHA/pulls" -q '.[0].number // empty')"
+          fi
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "no PR for $SHA"; exit 0; }
+          n="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" -q '[.artifacts[] | select(.name == "screenshots")] | length')"
+          if [[ "$n" == 0 ]]; then echo "no screenshots for this change"; exit 0; fi
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.pr != ''
+        with:
+          name: screenshots
+          path: incoming
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check the images
+        if: steps.find.outputs.pr != ''
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          count=0
+          while IFS= read -r -d '' f; do
+              name="${f#incoming/}"
+              [[ "$name" =~ ^(before|after)-[a-z0-9-]{1,40}-(phone|wide)\.webp$ ]] ||
+                  { echo "unexpected file: $name"; exit 1; }
+              size="$(stat -c %s "$f")"
+              (( size > 0 && size <= 600000 )) || { echo "$name: $size bytes"; exit 1; }
+              [[ "$(head -c 4 "$f")" == RIFF && "$(dd if="$f" bs=1 skip=8 count=4 2>/dev/null)" == WEBP ]] ||
+                  { echo "$name: not a WebP image"; exit 1; }
+              count=$((count + 1))
+          done < <(find incoming -mindepth 1 -print0)
+          (( count > 0 && count <= 16 )) || { echo "$count files"; exit 1; }
+
+      - name: Put them on the screenshots branch
+        if: steps.find.outputs.pr != ''
+        env:
+          PR: ${{ steps.find.outputs.pr }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          dest="shots/pr-$PR/${SHA:0:12}"
+          # Another PR's run (or the prune) may push first: start again from
+          # what is there now.
+          for try in {1..10}; do
+              rm -rf shots
+              if git ls-remote --exit-code --heads "$url" screenshots >/dev/null; then
+                  git clone -q --depth 1 --branch screenshots "$url" shots
+              else
+                  git init -q -b screenshots shots
+                  git -C shots remote add origin "$url"
+              fi
+              git -C shots config user.name "github-actions[bot]"
+              git -C shots config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              rm -rf "shots/pr-$PR"   # only the latest commit's images
+              mkdir -p "$dest"
+              cp incoming/*.webp "$dest/"
+              git -C shots add -A
+              if git -C shots diff --cached --quiet; then exit 0; fi   # already there
+              git -C shots commit -q -m "Screenshots for #$PR at ${SHA:0:12}"
+              if git -C shots push -q origin screenshots; then exit 0; fi
+              echo "push $try did not go through"
+              sleep $((RANDOM % 5 + 1))
+          done
+          echo "could not push the images"
+          exit 1
+
+      - name: Comment on the PR
+        if: steps.find.outputs.pr != ''
+        env:
+          PR: ${{ steps.find.outputs.pr }}
+        run: |
+          set -euo pipefail
+          marker="<!-- pr-screenshots -->"
+          raw="https://raw.githubusercontent.com/$REPO/screenshots/pr-$PR/${SHA:0:12}"
+          {
+              echo "$marker"
+              echo "### Screenshots (demo data) at ${SHA:0:12}"
+              echo
+              for f in incoming/after-*.webp; do
+                  name="$(basename "$f" .webp)"; name="${name#after-}"
+                  echo "**${name}**"
+                  echo
+                  echo "| Before | After |"
+                  echo "|---|---|"
+                  before="(not on the base branch)"
+                  [[ -f "incoming/before-$name.webp" ]] && before="<img src=\"$raw/before-$name.webp\" width=\"300\">"
+                  echo "| $before | <img src=\"$raw/after-$name.webp\" width=\"300\"> |"
+                  echo
+              done
+          } > body.md
+          id="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+              -q "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))][0].id // empty" | head -1)"
+          if [[ -n "$id" ]]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@body.md >/dev/null
+          else
+              gh pr comment "$PR" -R "$REPO" -F body.md
+          fi
