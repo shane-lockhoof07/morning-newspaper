@@ -19,8 +19,11 @@ permissions:
   pull-requests: write
   actions: read
 
+# One group per PR branch. A group keeps only one run waiting, so a group shared
+# by all PRs drops some when several finish together. Pushes that collide on the
+# screenshots branch are retried below.
 concurrency:
-  group: screenshots-branch
+  group: screenshots-post-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -80,22 +83,31 @@ jobs:
         run: |
           set -euo pipefail
           url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
-          if git ls-remote --exit-code --heads "$url" screenshots >/dev/null; then
-              git clone -q --depth 1 --branch screenshots "$url" shots
-          else
-              git init -q -b screenshots shots
-              git -C shots remote add origin "$url"
-          fi
           dest="shots/pr-$PR/${SHA:0:12}"
-          rm -rf "shots/pr-$PR"   # only the latest commit's images
-          mkdir -p "$dest"
-          cp incoming/*.webp "$dest/"
-          cd shots
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Screenshots for #$PR at ${SHA:0:12}"
-          git push -q origin screenshots
+          # Another PR's run (or the prune) may push first: start again from
+          # what is there now.
+          for try in {1..10}; do
+              rm -rf shots
+              if git ls-remote --exit-code --heads "$url" screenshots >/dev/null; then
+                  git clone -q --depth 1 --branch screenshots "$url" shots
+              else
+                  git init -q -b screenshots shots
+                  git -C shots remote add origin "$url"
+              fi
+              git -C shots config user.name "github-actions[bot]"
+              git -C shots config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              rm -rf "shots/pr-$PR"   # only the latest commit's images
+              mkdir -p "$dest"
+              cp incoming/*.webp "$dest/"
+              git -C shots add -A
+              if git -C shots diff --cached --quiet; then exit 0; fi   # already there
+              git -C shots commit -q -m "Screenshots for #$PR at ${SHA:0:12}"
+              if git -C shots push -q origin screenshots; then exit 0; fi
+              echo "push $try did not go through"
+              sleep $((RANDOM % 5 + 1))
+          done
+          echo "could not push the images"
+          exit 1
 
       - name: Comment on the PR
         if: steps.find.outputs.pr != ''

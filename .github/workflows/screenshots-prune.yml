@@ -1,6 +1,8 @@
 # Keeps the `screenshots` branch small: weekly, it is rebuilt as one commit
 # holding only open PRs' images, and force-pushed (that branch only; main is
-# protected). Closed PRs' comments then show broken images, which is fine.
+# protected). If images were posted meanwhile, the push is refused and nothing
+# is lost; the next run prunes. Closed PRs' comments then show broken images,
+# which is fine.
 # Run it by hand with "dry run" to see what it would remove.
 name: Screenshots (prune)
 
@@ -39,6 +41,7 @@ jobs:
               { echo "no screenshots branch yet"; exit 0; }
           git clone -q --depth 1 --branch screenshots "$url" shots
           cd shots
+          old="$(git rev-parse HEAD)"
           shopt -s nullglob
           open="$(gh pr list -R "$REPO" --state open --limit 500 --json number -q '.[].number')"
           echo "before: $(du -sh --exclude=.git . | cut -f1)"
@@ -55,4 +58,4 @@ jobs:
           git checkout -q --orphan fresh
           git add -A
           git commit -q --allow-empty -m "Screenshots of open PRs ($(date -u +%F))"
-          git push -q --force origin fresh:screenshots
+          git push -q --force-with-lease="screenshots:$old" origin fresh:screenshots
