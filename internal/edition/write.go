@@ -242,6 +242,9 @@ func (w *writer) generate(ctx context.Context, ref, kind string, private bool, r
 	if w.opt.Provider != Cloud && w.localErr != nil {
 		why = append(why, explainLocal(w.localErr))
 	}
+	// A model that has sent one unusable reply gets a second try: the next one
+	// is usually fine.
+	retried := map[string]bool{}
 	call := func(m ai.Model, limit time.Duration) error {
 		gctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
@@ -253,7 +256,8 @@ func (w *writer) generate(ctx context.Context, ref, kind string, private bool, r
 		}
 		return err
 	}
-	for _, m := range tries {
+	for i := 0; i < len(tries); i++ {
+		m := tries[i]
 		start := time.Now()
 		var err error
 		if q, ok := m.(*queuedLocal); ok {
@@ -273,6 +277,11 @@ func (w *writer) generate(ctx context.Context, ref, kind string, private bool, r
 		}
 		if err == nil {
 			return m, nil
+		}
+		if errors.Is(err, errBadReply) && !retried[m.Provider()] && ctx.Err() == nil {
+			retried[m.Provider()] = true
+			i-- // the same model again
+			continue
 		}
 		if m.Provider() == "local" {
 			why = append(why, "Your own model failed: "+clipErr(err))
@@ -372,6 +381,14 @@ func (w *writer) section(ctx context.Context, sec store.Section) {
 	}
 
 	isMail := sec.Kind == "mail"
+	if len(out.Articles) == 0 && !isMail {
+		// An earlier pass chose none of these; if this one fails, the plain
+		// section still needs its stories.
+		for _, c := range cands[:min(limit, len(cands))] {
+			out.Articles = append(out.Articles, store.ArticleInput{ItemID: c.ID, SourceID: c.SourceID, SourceName: publisher(c),
+				Headline: c.Title, Summary: teaser(c), URL: c.URL, Topic: title, PublishedAt: c.PublishedAt, Image: c.Image})
+		}
+	}
 	var p strings.Builder
 	w.readerContext(&p)
 	if isMail {
@@ -453,8 +470,10 @@ candidates by their number as "id".
 					break
 				}
 			}
-			if len(keep) == 0 && !isMail {
-				return errors.New("the model didn't choose any of the stories")
+			// An empty list is an answer: none of the stories were worth
+			// printing. No list, or one with nothing usable in it, isn't.
+			if len(keep) == 0 && !isMail && (ans.Stories == nil || len(ans.Stories) > 0) {
+				return errors.New("the model's choice of stories couldn't be used")
 			}
 			ans.Stories = keep
 			return nil
@@ -471,6 +490,9 @@ candidates by their number as "id".
 	}
 	content := copyContent(sec.Content)
 	content["intro"] = strings.TrimSpace(ans.Intro)
+	if len(arts) == 0 && !isMail {
+		delete(content, "intro") // it would introduce stories that aren't there
+	}
 	w.save(ctx, store.SectionInput{Kind: sec.Kind, NeedsAI: true, Status: "ok", Provider: m.Provider(), Model: m.Name(),
 		Content: content, Articles: arts})
 }

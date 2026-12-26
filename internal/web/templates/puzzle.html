@@ -2,12 +2,15 @@
 {{$b := .Base}}{{$p := .Data}}
 <h1 class="puzzle-title">{{$p.Name}} <span class="hint">{{$p.DateLabel}} · {{$p.Level}}</span></h1>
 {{if $p.Link}}<p class="puzzle-credit">{{with $p.Title}}<cite>{{.}}</cite>, by{{else}}By{{end}} {{or $p.Author "a Crosshare constructor"}}</p>{{end}}
+{{with $p.Other}}<p class="puzzle-other"><a href="{{$b}}/puzzles/{{.Date}}/{{.Kind}}">{{if eq .Kind "mini"}}‹ {{.Name}}{{else}}{{.Name}} ›{{end}}</a> <span class="hint">same day · {{.Level}}{{with .State}} · {{.}}{{end}}</span></p>{{end}}
 <p class="msg notice{{if not $p.Solved}} hidden{{end}}" id="solved" role="status">{{if $p.Revealed}}Finished, with some letters shown.{{else}}<strong>Solved!</strong> Every letter is right.{{end}}</p>
-{{if and $p.Checked (not $p.Solved)}}<p class="msg {{if $p.Wrong}}error{{else}}notice{{end}}" role="status">{{if $p.Wrong}}{{$p.Wrong}} wrong letter{{if ne $p.Wrong 1}}s{{end}}, marked below.{{else}}Everything so far is right.{{end}}</p>
+{{if and $p.Checked (not $p.Solved)}}<p class="msg {{if $p.Wrong}}error{{else}}notice{{end}}" role="status">{{if $p.Wrong}}{{$p.Wrong}} wrong letter{{if ne $p.Wrong 1}}s{{end}}{{with $p.CheckedWord}} in {{.}}{{end}}, marked below.{{else if and $p.CheckedWord $p.WordFull}}{{$p.CheckedWord}} is right.{{else if $p.CheckedWord}}Nothing wrong in {{$p.CheckedWord}} so far.{{else}}Everything so far is right.{{end}}</p>
 {{else if and $p.Full (not $p.Solved)}}<p class="msg notice" role="status">Every square is filled, but something isn't right yet.</p>{{end}}
-<form method="post" action="{{$b}}/puzzles/{{$p.Date}}/{{$p.Kind}}" class="puzzle {{$p.Kind}}" id="puzzle" autocomplete="off">
+<form method="post" action="{{$b}}/puzzles/{{$p.Date}}/{{$p.Kind}}" class="puzzle {{$p.Kind}}" id="puzzle" autocomplete="off"{{if $p.At}} data-at="{{$p.At}}" data-word="{{$p.Word}}"{{end}}>
   <button name="do" value="save" class="hidden" tabindex="-1" aria-hidden="true">Save</button>
   <input type="hidden" name="word" value="">
+  <input type="hidden" name="at" value="">
+  <input type="hidden" name="clue" value="">
   <div class="puzzle-board">
     <p class="current-clue hidden" id="current-clue" aria-live="polite"></p>
     <table class="xw" aria-label="Crossword grid">{{range $p.Rows}}
@@ -15,8 +18,10 @@
     </table>
     <div class="puzzle-buttons">
       <button name="do" value="save" id="save">Save</button>
-      <button name="do" value="check" class="secondary">Check</button>
-      <button name="do" value="word" class="secondary hidden" id="show-word">Show this word</button>
+      <button name="do" value="check" class="secondary">Check all</button>
+      <button name="do" value="check-word" class="secondary needs-script hidden">Check this word</button>
+      <button name="do" value="letter" class="secondary needs-script hidden">Show this letter</button>
+      <button name="do" value="word" class="secondary needs-script hidden">Show this word</button>
     </div>
   </div>
   <div class="clues">

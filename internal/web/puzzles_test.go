@@ -144,6 +144,71 @@ func TestPlayingAPuzzle(t *testing.T) {
 	}
 }
 
+func TestCheckingAWordAndShowingALetter(t *testing.T) {
+	e, c, id := puzzleEnv(t)
+	at := func(cells, do, square, clue string) (string, string) {
+		t.Helper()
+		f := fill(cells, do)
+		f.Set("at", square)
+		f.Set("clue", clue)
+		code, _, h := e.post(c, puzzlePath, f)
+		if code != 303 {
+			t.Fatalf("%s: %d", do, code)
+		}
+		loc := h.Get("Location")
+		_, page, _ := e.get(c, loc)
+		return loc, page
+	}
+	// 1 Across has one wrong letter, and so does the row below: only the
+	// word's is marked, and the cursor's place comes back.
+	loc, page := at("#MEXHMIXLE..............#", "check-word", "3", "1A")
+	if !strings.HasSuffix(loc, "?at=3&check=word&word=1A") {
+		t.Errorf("went to %s", loc)
+	}
+	if strings.Count(page, `class="wrong"`) != 1 || !strings.Contains(page, "1 wrong letter in 1 Across, marked") ||
+		!strings.Contains(page, `data-at="3" data-word="1A"`) {
+		t.Errorf("wrong word:\n%s", page)
+	}
+	if _, page = at("#MESH...................#", "check-word", "1", "1A"); !strings.Contains(page, "1 Across is right.") {
+		t.Error("a right word")
+	}
+	if _, page = at("#ME.H...................#", "check-word", "1", "1A"); !strings.Contains(page, "Nothing wrong in 1 Across so far.") {
+		t.Error("a word with a gap")
+	}
+	// Only the one letter is shown.
+	at("#M......................#", "letter", "2", "1A")
+	if p, _ := e.st.PuzzleFor(context.Background(), id, "2026-12-21", "mini"); p.Filled != "#ME.....................#" || !p.Revealed {
+		t.Errorf("letter: %+v", p)
+	}
+	// Places that aren't in the puzzle are ignored.
+	for _, bad := range [][2]string{{"99", "1A"}, {"x", "1A"}, {"3", "77D"}, {"24", "1A"}} {
+		if _, page = at("#MESH...................#", "check-word", bad[0], bad[1]); strings.Contains(page, "data-at") {
+			t.Errorf("%v: put back there", bad)
+		}
+	}
+}
+
+func TestPuzzlesOfADayLinkToEachOther(t *testing.T) {
+	e, c, _ := puzzleEnv(t)
+	ctx := context.Background()
+	const daily = "/paper/puzzles/2026-12-21/daily"
+	if _, page, _ := e.get(c, puzzlePath); strings.Contains(page, "puzzle-other") {
+		t.Error("a link to a puzzle that isn't there")
+	}
+	p, _ := e.st.PuzzleFor(ctx, "", "2026-12-21", "mini")
+	for _, date := range []string{"2026-12-21", "2026-12-22"} {
+		if err := e.st.SavePuzzle(ctx, store.Puzzle{Date: date, Kind: "daily", Level: 1, Cells: p.Cells, Clues: p.Clues, Model: "m"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, page, _ := e.get(c, puzzlePath); !strings.Contains(page, `href="`+daily+`"`) {
+		t.Error("the mini doesn't link to the daily")
+	}
+	if _, page, _ := e.get(c, daily); !strings.Contains(page, `href="`+puzzlePath+`"`) {
+		t.Error("the daily doesn't link to the mini")
+	}
+}
+
 type fakePuzzles struct{ made chan time.Time }
 
 func (f fakePuzzles) Make(_ context.Context, d time.Time) error { f.made <- d; return nil }
