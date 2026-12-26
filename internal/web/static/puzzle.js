@@ -12,10 +12,10 @@
   });
   var size = form.querySelectorAll(".xw tr").length;
   var bar = document.getElementById("current-clue");
-  var wordField = form.elements.word;
+  var fields = form.elements; // word, at and clue say where the cursor is
   var down = false, cell = null, word = null;
 
-  document.getElementById("show-word").classList.remove("hidden");
+  form.querySelectorAll(".needs-script").forEach(function (b) { b.classList.remove("hidden"); });
   document.getElementById("save").classList.add("hidden");
   bar.classList.remove("hidden");
 
@@ -29,7 +29,9 @@
       inputs[c].parentNode.classList.toggle("in-word", word.cells.indexOf(c) >= 0);
       inputs[c].parentNode.classList.toggle("here", c === cell);
     });
-    wordField.value = word.cells.join(" ");
+    fields.word.value = word.cells.join(" ");
+    fields.at.value = cell;
+    fields.clue.value = word.id;
     bar.textContent = word.id + "  " + word.li.querySelector("span").textContent;
     var list = word.li.parentNode; // scroll the list, never the page
     list.scrollTop = word.li.offsetTop - list.offsetTop - list.clientHeight / 3;
@@ -140,7 +142,16 @@
   words.forEach(function (w) { w.li.addEventListener("click", function () { goWord(w); }); });
   bar.addEventListener("click", function () { down = !down; go(cell); });
 
-  // Show the first clue, but leave a phone's keyboard closed until a tap.
-  cell = words[0].cells[0];
-  if (window.matchMedia && window.matchMedia("(hover: hover)").matches) goWord(words[0]); else show();
+  // Start at the first clue, or where a button was pressed, but leave a
+  // phone's keyboard closed until a tap.
+  var hover = window.matchMedia && window.matchMedia("(hover: hover)").matches;
+  var back = words.find(function (w) { return w.id === form.dataset.word; });
+  if (back) {
+    down = back.down;
+    cell = form.dataset.at;
+    if (hover) go(cell); else show();
+  } else {
+    cell = words[0].cells[0];
+    if (hover) goWord(words[0]); else show();
+  }
 })();

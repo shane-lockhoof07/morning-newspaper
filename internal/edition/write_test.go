@@ -27,6 +27,7 @@ type fakeModel struct {
 	provider string
 	err      error
 	reply    string // instead of the usual answers
+	first    string // the first reply, before the others
 	mu       sync.Mutex
 	prompts  []string
 }
@@ -37,9 +38,14 @@ func (f *fakeModel) Name() string                                     { return "
 func (f *fakeModel) Generate(_ context.Context, r ai.Request) (string, error) {
 	f.mu.Lock()
 	f.prompts = append(f.prompts, r.Prompt)
+	first := f.first
+	f.first = ""
 	f.mu.Unlock()
 	if f.err != nil {
 		return "", f.err
+	}
+	if first != "" {
+		return first, nil
 	}
 	if f.reply != "" {
 		return f.reply, nil
@@ -194,6 +200,59 @@ func TestBadModelAnswerFailsTheSection(t *testing.T) {
 	ed, _ := st.EditionByDate(ctx, u, date)
 	if s := ed.Sections[1]; s.Status != "failed" || !strings.Contains(s.Error, "cloud model failed: overloaded") {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// A model may find none of the stories worth printing. That's a section with
+// nothing in it, not a failure that prints the stories it turned down.
+func TestChoosingNoStoriesIsAnAnswer(t *testing.T) {
+	st, u, date := writeEnv(t, "off")
+	ctx := context.Background()
+	write := func(m *fakeModel) *store.Edition {
+		t.Helper()
+		b := &Builder{Store: st, Now: func() time.Time { return now },
+			Models: func(context.Context) (Models, error) { return Models{Local: m}, nil }}
+		if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto, Kinds: []string{"news:Tech"}}); err != nil {
+			t.Fatal(err)
+		}
+		ed, err := st.EditionByDate(ctx, u, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ed
+	}
+	none := &fakeModel{provider: "local", reply: `{"intro": "Nothing stands out.", "stories": []}`}
+	s := write(none).Sections[1]
+	if s.Status != "ok" || s.Error != "" || len(s.Articles) != 0 || s.Content["intro"] != nil || len(none.prompts) != 1 {
+		t.Fatalf("%d calls, %+v", len(none.prompts), s)
+	}
+	// If a later pass fails, the plain stories are back.
+	if s = write(&fakeModel{provider: "local", err: errors.New("broken")}).Sections[1]; s.Status != "failed" || len(s.Articles) != 3 {
+		t.Fatalf("after a failure: %+v", s)
+	}
+}
+
+func TestAnUnusableReplyIsTriedOnceMore(t *testing.T) {
+	for _, bad := range []string{`{"intro": "No list."}`, `{"intro": "", "stories": [{"id": 99, "summary": "?"}]}`, "Sorry!"} {
+		st, u, date := writeEnv(t, "off")
+		ctx := context.Background()
+		for _, tc := range []struct {
+			m      *fakeModel
+			status string
+			calls  int
+		}{
+			{&fakeModel{provider: "local", first: bad}, "ok", 2},
+			{&fakeModel{provider: "local", reply: bad}, "failed", 2},
+			{&fakeModel{provider: "local", err: errors.New("broken")}, "failed", 1},
+		} {
+			b := &Builder{Store: st, Now: func() time.Time { return now },
+				Models: func(context.Context) (Models, error) { return Models{Local: tc.m}, nil }}
+			b.Write(ctx, u, date, WriteOptions{Provider: Auto, Kinds: []string{"news:Tech"}})
+			ed, _ := st.EditionByDate(ctx, u, date)
+			if s := ed.Sections[1]; s.Status != tc.status || len(tc.m.prompts) != tc.calls {
+				t.Errorf("%s: %s after %d calls, want %s after %d", bad, s.Status, len(tc.m.prompts), tc.status, tc.calls)
+			}
+		}
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +54,11 @@ type puzzleView struct {
 	Rows                   [][]puzzleCell
 	Across, Down           []puzzleClue
 	Size                   int
-	Checked                bool // wrong letters are marked
+	Other                  *puzzleLink // the same day's other puzzle, if there is one
+	CheckedWord            string      // "12 Across" when only that word was checked
+	WordFull               bool        // and every square of it has a letter
+	At, Word               string      // where the cursor was: a square and a clue's ID
+	Checked                bool        // wrong letters are marked
 	Wrong                  int
 	Full                   bool // every square has a letter
 }
@@ -114,6 +120,40 @@ func (s *Server) newPuzzleView(p *store.Puzzle, checked bool) (*puzzleView, erro
 		v.Rows = append(v.Rows, row)
 	}
 	return v, nil
+}
+
+// checkWord marks the wrong letters of one word, and no others.
+func (v *puzzleView) checkWord(id string) {
+	c := v.clue(id)
+	if c == nil {
+		return
+	}
+	v.Checked, v.WordFull, v.CheckedWord = true, true, strconv.Itoa(c.Num)+" Across"
+	if strings.HasSuffix(id, "D") {
+		v.CheckedWord = strconv.Itoa(c.Num) + " Down"
+	}
+	for _, f := range strings.Fields(c.Cells) {
+		i, _ := strconv.Atoi(f)
+		cell := &v.Rows[i/v.Size][i%v.Size]
+		switch {
+		case cell.Letter == "":
+			v.WordFull = false
+		case cell.Letter != v.Cells[i:i+1]:
+			cell.Wrong = true
+			v.Wrong++
+		}
+	}
+}
+
+func (v *puzzleView) clue(id string) *puzzleClue {
+	for _, list := range [][]puzzleClue{v.Across, v.Down} {
+		for i := range list {
+			if list[i].ID == id {
+				return &list[i]
+			}
+		}
+	}
+	return nil
 }
 
 // puzzleList shows the latest puzzles.
@@ -223,17 +263,36 @@ func (s *Server) puzzlePage(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	v, err := s.newPuzzleView(p, r.URL.Query().Get("check") == "1")
+	q := r.URL.Query()
+	v, err := s.newPuzzleView(p, q.Get("check") == "1")
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	// The script picks up where the reader was before the button.
+	if c := v.clue(q.Get("word")); c != nil && slices.Contains(strings.Fields(c.Cells), q.Get("at")) {
+		v.Word, v.At = c.ID, q.Get("at")
+	}
+	if q.Get("check") == "word" {
+		v.checkWord(q.Get("word"))
+	}
+	day, err := s.Store.PuzzlesFor(r.Context(), userFrom(r.Context()).ID, p.Date, 2)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, o := range day {
+		if o.Kind != p.Kind {
+			l := linkTo(o)
+			v.Other = &l
+		}
 	}
 	w.Header().Set("Content-Security-Policy", puzzleCSP)
 	s.render(w, r, "puzzle", http.StatusOK, view{Title: v.Name + ", " + v.DateLabel, Data: v})
 }
 
-// playPuzzle saves what's filled in, and checks it, shows a word or the whole
-// solution, or clears it. The script saves with do=autosave and gets JSON.
+// playPuzzle saves what's filled in, and checks it or one word, shows a letter,
+// a word or the whole solution, or clears it. The script saves with do=autosave and gets JSON.
 func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
@@ -244,11 +303,12 @@ func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, u := r.Context(), userFrom(r.Context())
-	do, query := r.PostForm.Get("do"), ""
-	page, checkQuery, anchor := s.Base+"/puzzles/"+p.Date+"/"+p.Kind, "?check=1", ""
+	do, query := r.PostForm.Get("do"), url.Values{}
+	page, check, anchor := s.Base+"/puzzles/"+p.Date+"/"+p.Kind, "1", ""
+	eink := false
 	// Played on the e-reader page, it goes back there, to the same puzzle.
 	if back := s.einkPageFor(r); back != "" {
-		page, checkQuery, anchor = back, "?check="+p.Kind, "#"+p.Kind
+		page, check, anchor, eink = back, p.Kind, "#"+p.Kind, true
 	}
 	if do == "clear" {
 		if err := s.Store.ClearPuzzleProgress(ctx, u.ID, p.ID); err != nil {
@@ -268,17 +328,29 @@ func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 			filled[i] = l[0]
 		}
 	}
-	revealed := false
+	// Where the reader was, from the script, to put them back there.
+	if at, clue := r.PostForm.Get("at"), r.PostForm.Get("clue"); at != "" && clue != "" && !eink {
+		query.Set("at", at)
+		query.Set("word", clue)
+	}
+	revealed, show := false, ""
 	switch do {
 	case "check":
-		query = checkQuery
+		query.Set("check", check)
+	case "check-word":
+		if !eink {
+			query.Set("check", "word")
+		}
 	case "reveal":
 		filled, revealed = []byte(p.Cells), true
+	case "letter":
+		show = r.PostForm.Get("at")
 	case "word":
-		for _, f := range strings.Fields(r.PostForm.Get("word")) {
-			if i, err := strconv.Atoi(f); err == nil && i >= 0 && i < len(filled) {
-				filled[i], revealed = p.Cells[i], true
-			}
+		show = r.PostForm.Get("word")
+	}
+	for _, f := range strings.Fields(show) {
+		if i, err := strconv.Atoi(f); err == nil && i >= 0 && i < len(filled) {
+			filled[i], revealed = p.Cells[i], true
 		}
 	}
 	solved := string(filled) == p.Cells
@@ -291,7 +363,10 @@ func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]bool{"solved": solved})
 		return
 	}
-	http.Redirect(w, r, page+query+anchor, http.StatusSeeOther)
+	if len(query) > 0 {
+		page += "?" + query.Encode()
+	}
+	http.Redirect(w, r, page+anchor, http.StatusSeeOther)
 }
 
 // einkPageFor is the e-reader page a puzzle was played on, or "" if it was

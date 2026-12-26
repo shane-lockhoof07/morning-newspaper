@@ -136,6 +136,7 @@
   <h2 class="section-head">{{sectionTitle .Kind}}</h2>
   {{if eq .Status "ok"}}{{with index .Content "intro"}}<p class="section-intro">{{.}}</p>{{end}}{{end}}
   {{if eq .Status "failed"}}<p class="section-note">Not rewritten by AI: shown as published.</p>{{end}}
+  {{if and (eq .Status "ok") (not .Articles)}}<p class="hint">Nothing worth your time here today.</p>{{end}}
   {{range $i, $a := .Articles}}
   <article id="a{{.ID}}"{{if eq $i 0}} class="lead"{{end}}>
     {{if and (eq $i 0) .Image}}<a class="lead-img" href="{{if .URL}}{{.URL}}{{else}}#a{{.ID}}{{end}}" target="_blank" rel="noopener noreferrer" tabindex="-1"><img src="{{$b}}/img/{{.ID}}" alt="" loading="lazy" decoding="async"></a>{{end}}
