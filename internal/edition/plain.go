@@ -209,7 +209,7 @@ type Builder struct {
 	Now    func() time.Time
 	Log    *slog.Logger
 	Models func(context.Context) (Models, error) // nil: from the AI settings
-	Hub    *modelhub.Hub                         // nil: model calls aren't reported
+	Hub    *modelhub.Hub                         // local calls go through its queue; nil: straight to Ollama, unreported
 }
 
 // Build makes today's paper for the user: first the plain edition, saved at

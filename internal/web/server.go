@@ -149,7 +149,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("POST /logout", s.logout)
 	route("GET /join/{token}", s.joinPage)
 	route("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
-		s.render(w, r, "privacy", http.StatusOK, view{Title: "Privacy"})
+		// Data: whether prompts pass through model-hub's queue, which stores them.
+		s.render(w, r, "privacy", http.StatusOK, view{Title: "Privacy", Data: s.Editions != nil && s.Editions.Hub != nil})
 	})
 	route("POST /join/{token}", s.joinSubmit)
 

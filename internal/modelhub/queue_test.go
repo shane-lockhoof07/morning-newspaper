@@ -111,3 +111,44 @@ func TestRunWithdrawsWhenGivenUp(t *testing.T) {
 		t.Error("the request wasn't withdrawn")
 	}
 }
+
+func TestRunGivesUpOnARequestThatIsntStarted(t *testing.T) {
+	var deleted atomic.Bool
+	h := queue(t, &deleted, func(w http.ResponseWriter) {
+		time.Sleep(10 * time.Millisecond)
+		w.Write([]byte(`{"id":41,"state":"queued"}`))
+	})
+	r := testReq
+	r.MaxWait = 30 * time.Millisecond
+	if _, err := h.Run(context.Background(), r); !errors.Is(err, ErrNotRun) {
+		t.Fatal(err)
+	}
+	if !deleted.Load() {
+		t.Error("the request wasn't withdrawn")
+	}
+}
+
+func TestRunLetsAStartedRequestFinish(t *testing.T) {
+	// It starts just as the wait ends: model-hub refuses to withdraw it.
+	started := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "DELETE":
+			started = true
+			says(409, `{"error":"not_queued"}`)(w)
+		case started:
+			time.Sleep(20 * time.Millisecond)
+			says(200, `{"id":41,"state":"done","result":{"ok":true}}`)(w)
+		default:
+			time.Sleep(10 * time.Millisecond)
+			says(200, `{"id":41,"state":"queued"}`)(w)
+		}
+	}))
+	defer srv.Close()
+	r := testReq
+	r.MaxWait = 30 * time.Millisecond
+	got, err := New(srv.URL, "mh_t", nil).Run(context.Background(), r)
+	if err != nil || string(got) != `{"ok":true}` || !started {
+		t.Fatalf("%s %v, started %v", got, err, started)
+	}
+}

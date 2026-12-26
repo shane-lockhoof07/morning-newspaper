@@ -30,7 +30,15 @@ type QueueRequest struct {
 	Kind     string `json:"kind"` // what the job does, for the job log
 	Ref      string `json:"ref"`  // what it works on, never its content
 	Body     any    `json:"body"` // the request as Ollama takes it
+
+	// MaxWait is how long the request may stay queued before Run withdraws
+	// it and returns ErrNotRun; 0 means as long as ctx allows. A request that
+	// has started is always left to finish.
+	MaxWait time.Duration `json:"-"`
 }
+
+// ErrNotRun means the queue didn't start the request within MaxWait.
+var ErrNotRun = errors.New("model-hub's queue didn't get to it in time")
 
 // ErrQueueUnreachable means model-hub itself didn't answer.
 var ErrQueueUnreachable = errors.New("model-hub not reachable")
@@ -93,8 +101,8 @@ func (h *Hub) Run(ctx context.Context, r QueueRequest) (json.RawMessage, error) 
 		return nil, &QueueError{Reason: "no request id in the reply"}
 	}
 	path := fmt.Sprintf("/api/requests/%d", st.ID)
-	poll := fmt.Sprintf("%s?wait=%d", path, int(pollWait.Seconds()))
-	lastOK := time.Now()
+	queuedAt := time.Now()
+	lastOK := queuedAt
 	for {
 		switch st.State {
 		case "done":
@@ -105,7 +113,24 @@ func (h *Hub) Run(ctx context.Context, r QueueRequest) (json.RawMessage, error) 
 		case "failed", "canceled":
 			return nil, &QueueError{Code: st.StatusCode, Reason: st.State + ": " + st.Error}
 		}
-		err := h.queueCall(ctx, pollWait+30*time.Second, http.MethodGet, poll, nil, &st)
+		hold := pollWait
+		if r.MaxWait > 0 && st.State == "queued" {
+			if left := r.MaxWait - time.Since(queuedAt); left > 0 {
+				hold = min(hold, max(left, time.Second))
+			} else {
+				err := h.queueCall(ctx, 30*time.Second, http.MethodDelete, path, nil, nil)
+				var qe *QueueError
+				if !errors.As(err, &qe) || qe.Code != http.StatusConflict {
+					if err != nil {
+						h.Log.Info("model-hub: request not withdrawn", "request", st.ID, "err", err)
+					}
+					return nil, ErrNotRun
+				}
+				// 409: it has just started, so wait for it after all.
+			}
+		}
+		poll := fmt.Sprintf("%s?wait=%d", path, int(hold.Seconds()))
+		err := h.queueCall(ctx, hold+30*time.Second, http.MethodGet, poll, nil, &st)
 		if ctx.Err() != nil {
 			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()

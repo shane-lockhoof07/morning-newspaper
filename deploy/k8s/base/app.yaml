@@ -60,8 +60,9 @@ spec:
             - name: PAPER_MASTER_KEYS
               valueFrom:
                 secretKeyRef: { name: paper-secrets, key: paper_master_keys }
-            # Optional: a model-hub token, for reporting AI jobs to model-hub
-            # (with PAPER_MODELHUB_URL, set in an overlay). Empty or absent: off.
+            # Optional: a model-hub token (with PAPER_MODELHUB_URL, set in an
+            # overlay): local model calls then go through model-hub's GPU
+            # queue, and cloud ones are reported to it. Empty or absent: off.
             - name: PAPER_MODELHUB_TOKEN
               valueFrom:
                 secretKeyRef: { name: paper-secrets, key: modelhub_token, optional: true }

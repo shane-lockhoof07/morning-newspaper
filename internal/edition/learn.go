@@ -226,16 +226,36 @@ func (w *writer) embed(ctx context.Context, texts []string) ([][]float32, error)
 			at = append(at, i)
 		}
 	}
+	if _, queued := w.embedder.(*ai.Queued); queued && len(missing) > 0 &&
+		(w.opt.Provider == Cloud || w.localErr != nil || w.embedOff) {
+		// Ranking can do without: don't hold the paper up for the queue.
+		return nil, errors.New("some stories have no saved embedding, and the queue isn't used for them now")
+	}
 	for start := 0; start < len(missing); start += 64 {
 		end := min(start+64, len(missing))
 		var got [][]float32
-		err := w.b.Hub.Track(ctx, "paper:"+w.userID+":"+w.date+":rank", "embed", "ollama", w.embedModel, jobReason, func() error {
-			ectx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			defer cancel()
-			var err error
-			got, err = w.embedder.Embed(ectx, w.embedModel, missing[start:end])
-			return err
-		})
+		ref := "paper:" + w.userID + ":" + w.date + ":rank"
+		var err error
+		if q, ok := w.embedder.(*ai.Queued); ok {
+			// model-hub logs a queued call as a job by itself.
+			job := *q
+			wait, total := w.queueLimits(ctx)
+			job.Ref, job.MaxWait = ref, wait
+			ectx, cancel := context.WithTimeout(ctx, total)
+			got, err = job.Embed(ectx, w.embedModel, missing[start:end])
+			cancel()
+			if !w.queueResult(ctx, err) && err != nil {
+				w.embedOff = true // the writing model may still work
+			}
+		} else {
+			err = w.b.Hub.Track(ctx, ref, "embed", "ollama", w.embedModel, jobReason, func() error {
+				ectx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+				defer cancel()
+				var err error
+				got, err = w.embedder.Embed(ectx, w.embedModel, missing[start:end])
+				return err
+			})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -275,8 +295,9 @@ func (b *Builder) LearnDue(ctx context.Context, userID string) (bool, error) {
 
 // Learn rewrites the reader's "what I've learned about you" note from
 // their ratings. Ratings are of news stories only, so it may go to the cloud
-// model when the reader allows public items there.
-func (b *Builder) Learn(ctx context.Context, userID string, provider string) error {
+// model when the reader allows public items there. Of opt it uses Provider,
+// QueueWait and Run.
+func (b *Builder) Learn(ctx context.Context, userID string, opt WriteOptions) error {
 	m, err := b.models(ctx)
 	if err != nil {
 		return err
@@ -330,7 +351,7 @@ Write "note": what this reader's ratings show about their taste in news, as 3 to
 starting with "- ". Be specific (subjects, kinds of story, sources, tone), and only claim what the ratings
 show. This note guides the editor who picks their stories. Keep every line that starts with "*" exactly
 as it is. No introduction.`)
-	w := &writer{b: b, userID: userID, prefs: prefs, models: m, opt: WriteOptions{Provider: provider}}
+	w := &writer{b: b, userID: userID, prefs: prefs, models: m, opt: opt}
 	if w.opt.Provider == "" {
 		w.opt.Provider = Auto
 	}
@@ -371,5 +392,5 @@ func (b *Builder) models(ctx context.Context) (Models, error) {
 	if b.Models != nil {
 		return b.Models(ctx)
 	}
-	return LoadModels(ctx, b.Store)
+	return LoadModels(ctx, b.Store, b.Hub)
 }
