@@ -74,7 +74,9 @@ Without `PAPER_DEMO`, the first visit asks you to create the administrator accou
      (`PAPER_MODELHUB_URL` and `PAPER_MODELHUB_TOKEN`), every call to your own models (the
      paper, the learned note, embeddings and the crosswords) goes through its GPU queue at bulk
      priority, and model-hub wakes the AI computer when needed. Both models must be ones the
-     queue serves. The cloud model, if allowed, is still the fallback.
+     queue serves. The cloud model, if allowed, is still the fallback: once a call has been
+     queued for as long as the schedule's "Wait for the AI" (20 minutes for a paper you start
+     yourself, or less if the run is short of time), the rest of that paper goes to the cloud.
 3. **Set the schedule** in *Settings › AI*: when the paper is made, in your time zone, and
    how long to wait for the AI computer.
 4. **Add your interests** in *Settings › Interests*: the paper searches the news for each one.

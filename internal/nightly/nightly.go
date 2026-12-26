@@ -52,13 +52,15 @@ func (j *Job) Run(ctx context.Context, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
+	// With model-hub's queue each reader may wait, until it fails one of them.
+	run := &edition.Run{}
 	for i, u := range users {
 		// Only the first reader waits for the computer to wake.
 		w := wait
 		if i > 0 {
 			w = time.Minute
 		}
-		date, err := j.Build.Build(ctx, u, edition.WriteOptions{Provider: edition.Auto, Wait: w})
+		date, err := j.Build.Build(ctx, u, edition.WriteOptions{Provider: edition.Auto, Wait: w, QueueWait: wait, Run: run})
 		if err != nil {
 			j.Log.Error("edition failed", "user", u, "err", err)
 			continue
@@ -74,7 +76,7 @@ func (j *Job) Run(ctx context.Context, wait time.Duration) error {
 		if due, err := j.Build.LearnDue(ctx, u); err != nil || !due {
 			continue
 		}
-		if err := j.Build.Learn(ctx, u, edition.Auto); err != nil {
+		if err := j.Build.Learn(ctx, u, edition.WriteOptions{Provider: edition.Auto, QueueWait: wait, Run: run}); err != nil {
 			j.Log.Warn("learned note", "user", u, "err", err)
 		} else {
 			j.Log.Info("learned note rewritten", "user", u)

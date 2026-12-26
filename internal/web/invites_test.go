@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"ai-newspaper/internal/modelhub"
 	"ai-newspaper/internal/store"
 )
 
@@ -74,6 +75,13 @@ func TestInviteMakesOneAccountOnce(t *testing.T) {
 	// The privacy page is open to anyone, for Google's consent screen.
 	if code, body, _ := e.get(e.client(), "/paper/privacy"); code != 200 || !strings.Contains(body, "Limited Use") {
 		t.Fatalf("privacy page: %d", code)
+	} else if strings.Contains(body, "The model queue") || !strings.Contains(body, "nowhere else.") {
+		t.Error("the privacy page mentions a queue that isn't set up")
+	}
+	// With model-hub, prompts are stored there for a while.
+	e.srv.Editions.Hub = modelhub.New("http://127.0.0.1:1", "mh_t", nil)
+	if _, body, _ := e.get(e.client(), "/paper/privacy"); !strings.Contains(body, "<h2>The model queue</h2>") {
+		t.Error("the privacy page doesn't mention the model queue")
 	}
 }
 

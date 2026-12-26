@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"ai-newspaper/internal/modelhub"
 )
@@ -18,6 +19,9 @@ type Queued struct {
 	Priority string // modelhub.Bulk if empty
 	Kind     string // what the job does, for model-hub's log
 	Ref      string // what it works on, never its content
+	// MaxWait is how long a call may stay queued before it counts as
+	// ErrUnavailable; 0 means as long as its context allows.
+	MaxWait time.Duration
 }
 
 func (q *Queued) Provider() string { return "local" }
@@ -68,10 +72,10 @@ func (q *Queued) run(ctx context.Context, model, endpoint, kind string, body map
 		prio = modelhub.Bulk
 	}
 	raw, err := q.Hub.Run(ctx, modelhub.QueueRequest{
-		Model: model, Endpoint: endpoint, Priority: prio, Kind: kind, Ref: q.Ref, Body: body})
+		Model: model, Endpoint: endpoint, Priority: prio, Kind: kind, Ref: q.Ref, Body: body, MaxWait: q.MaxWait})
 	var qe *modelhub.QueueError
 	switch {
-	case errors.Is(err, modelhub.ErrQueueUnreachable):
+	case errors.Is(err, modelhub.ErrQueueUnreachable), errors.Is(err, modelhub.ErrNotRun):
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	case errors.As(err, &qe):
 		return nil, &StatusError{"model-hub", qe.Code, qe.Reason}

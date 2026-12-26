@@ -13,9 +13,18 @@
     <li>What it gathers for your paper: news, weather and, if you connect Google, your calendar and mail. Gathered items
       are deleted after 30 days. Earlier papers keep the stories printed in them.</li>
   </ul>
-  <p>All of it is stored in this server's database and nowhere else. Passwords for your sources and your Google
+  <p>All of it is stored in this server's database{{if .Data}}, and nowhere else except for the short-lived copies
+    described under "The model queue"{{else}} and nowhere else{{end}}. Passwords for your sources and your Google
     connection are stored encrypted.</p>
-
+{{if .Data}}
+  <h2>The model queue</h2>
+  <p>This household's AI computer does one job at a time, so requests to it wait in a queue on model-hub, another
+    server program the household runs. A request holds what the AI needs to write a part of your paper: stories, what
+    the paper knows of your interests, and your calendar and mail if you connected Google. model-hub stores it encrypted
+    and deletes it when the AI starts on it, or when it's withdrawn or expires (within about 36 hours). The AI's reply is
+    also stored encrypted, and is deleted a few minutes after the paper collects it, or within a day. A log without any
+    of that content (which part of whose paper, when, and whether it worked) is kept longer.</p>
+{{end}}
   <h2>Google</h2>
   <p>Connecting Google is optional. If you do, the paper asks only for <strong>read-only</strong> access to your
     calendar and Gmail. It can't send, delete or change anything. It reads today's events and recent mail so it can

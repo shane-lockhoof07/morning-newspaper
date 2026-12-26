@@ -431,9 +431,10 @@ func buildEditions(log *slog.Logger) error {
 		return err
 	}
 	b := &edition.Builder{Store: st, Log: log, Hub: hub(log)}
+	wait, run := time.Duration(sc.WaitMinutes)*time.Minute, &edition.Run{}
 	failed := 0
 	for _, u := range users {
-		date, err := b.Build(ctx, u, edition.WriteOptions{Provider: edition.Auto, Wait: time.Duration(sc.WaitMinutes) * time.Minute})
+		date, err := b.Build(ctx, u, edition.WriteOptions{Provider: edition.Auto, Wait: wait, QueueWait: wait, Run: run})
 		if err != nil {
 			failed++
 			log.Error("edition failed", "user", u, "err", err)

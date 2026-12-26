@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -510,7 +511,7 @@ func TestEditionCallsGoThroughModelHubQueue(t *testing.T) {
 			st.RecordFeedback(ctx, u, a.ID, "up")
 		}
 	}
-	if err := b.Learn(ctx, u, Auto); err != nil {
+	if err := b.Learn(ctx, u, WriteOptions{Provider: Auto}); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(f.requests); n != 1 || f.requests[0]["kind"] != "learn" || f.requests[0]["ref"] != "learned-note:"+u || f.requests[0]["priority"] != "bulk" {
@@ -558,5 +559,126 @@ func TestEditionFallsBackToCloudWhenTheQueueIsDown(t *testing.T) {
 		if s.NeedsAI && (s.Status != "ok" || s.Provider != "cloud") {
 			t.Errorf("section %s: %s %s", s.Kind, s.Status, s.Provider)
 		}
+	}
+}
+
+// stuckHub is a model-hub whose queue never starts anything. It counts the
+// requests it's sent.
+func stuckHub(t *testing.T) (*modelhub.Hub, *atomic.Int64) {
+	t.Helper()
+	var queued atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "DELETE":
+			w.WriteHeader(204)
+			return
+		case r.Method == "POST" && r.URL.Path == "/api/requests":
+			queued.Add(1)
+		case r.Method == "GET":
+			time.Sleep(20 * time.Millisecond)
+		}
+		fmt.Fprint(w, `{"id": 1, "state": "queued"}`)
+	}))
+	t.Cleanup(srv.Close)
+	return modelhub.New(srv.URL, "mh_t", nil), &queued
+}
+
+func stuckBuilder(t *testing.T, st *store.Store) (*Builder, *atomic.Int64) {
+	t.Helper()
+	st.SaveAISettings(context.Background(), store.AISettings{LocalURL: "http://127.0.0.1:1", LocalModel: "m", EmbedModel: "e"}, "", false)
+	hub, queued := stuckHub(t)
+	m, err := LoadModels(context.Background(), st, hub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Cloud = &fakeModel{provider: "cloud"}
+	return &Builder{Store: st, Now: func() time.Time { return now }, Hub: hub,
+		Models: func(context.Context) (Models, error) { return m, nil }}, queued
+}
+
+func wantCloudPaper(t *testing.T, st *store.Store, u, date string) {
+	t.Helper()
+	ed, _ := st.EditionByDate(context.Background(), u, date)
+	for _, s := range ed.Sections {
+		if s.NeedsAI && (s.Status != "ok" || s.Provider != "cloud") {
+			t.Errorf("section %s: %s %s %s", s.Kind, s.Status, s.Provider, s.Error)
+		}
+	}
+}
+
+func TestAStuckQueueLeavesTimeForTheCloud(t *testing.T) {
+	st, u, date := writeEnv(t, "all")
+	b, queued := stuckBuilder(t, st)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	run := &Run{}
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Auto, QueueWait: time.Hour, Run: run}); err != nil {
+		t.Fatal(err)
+	}
+	wantCloudPaper(t, st, u, date)
+	if n := queued.Load(); n != 1 {
+		t.Errorf("queued %d calls, want only the first", n)
+	}
+	if !run.queueDown {
+		t.Error("the next reader isn't told that the queue is stuck")
+	}
+}
+
+func TestACloudPaperDoesntUseTheQueue(t *testing.T) {
+	st, u, date := writeEnv(t, "all")
+	b, queued := stuckBuilder(t, st)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.Write(ctx, u, date, WriteOptions{Provider: Cloud, QueueWait: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	wantCloudPaper(t, st, u, date)
+	if n := queued.Load(); n != 0 {
+		t.Errorf("queued %d calls", n)
+	}
+}
+
+func TestLearnFallsBackToTheCloudWhenTheQueueIsStuck(t *testing.T) {
+	st, u, date := writeEnv(t, "all")
+	b, _ := stuckBuilder(t, st)
+	cloud := &fakeModel{provider: "cloud"}
+	m, _ := b.Models(context.Background())
+	m.Cloud = cloud
+	b.Models = func(context.Context) (Models, error) { return m, nil }
+	ed, _ := st.EditionByDate(context.Background(), u, date)
+	for _, s := range ed.Sections {
+		for _, a := range s.Articles {
+			st.RecordFeedback(context.Background(), u, a.ID, "up")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := b.Learn(ctx, u, WriteOptions{Provider: Auto, QueueWait: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cloud.prompts) != 1 {
+		t.Errorf("%d cloud calls", len(cloud.prompts))
+	}
+}
+
+func TestQueueLimits(t *testing.T) {
+	run := &Run{}
+	w := &writer{opt: WriteOptions{QueueWait: time.Hour, Run: run}}
+	if wait, total := w.queueLimits(context.Background()); wait != time.Hour || total != time.Hour+queuedRun {
+		t.Errorf("no deadline: %s, %s", wait, total)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	if wait, total := w.queueLimits(ctx); wait > 5*time.Minute || total > 10*time.Minute {
+		t.Errorf("15 minutes left: %s, %s", wait, total)
+	}
+	// After a failure the next reader gets a minute, until a call works.
+	w.queueResult(ctx, ai.ErrUnavailable)
+	if wait, _ := w.queueLimits(ctx); wait != queueWaitMin {
+		t.Errorf("queue down: %s", wait)
+	}
+	w.queueResult(ctx, nil)
+	if wait, _ := w.queueLimits(context.Background()); wait != time.Hour {
+		t.Errorf("queue back: %s", wait)
 	}
 }

@@ -115,7 +115,7 @@ func TestLearnWritesNoteKeepsPinnedLines(t *testing.T) {
 	}
 	local := &fakeModel{provider: "local"}
 	b.Models = func(context.Context) (Models, error) { return Models{Local: local}, nil }
-	if err := b.Learn(ctx, u, Auto); err != nil {
+	if err := b.Learn(ctx, u, WriteOptions{Provider: Auto}); err != nil {
 		t.Fatal(err)
 	}
 	l, _ := st.Learned(ctx, u)

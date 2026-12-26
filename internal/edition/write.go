@@ -92,6 +92,11 @@ type WriteOptions struct {
 	Provider string        // Auto, Local or Cloud
 	Wait     time.Duration // how long to wait for the local model's computer to wake
 	Kinds    []string      // only these sections; empty = every section needing AI
+
+	// With model-hub's queue: how long a call may stay queued (at least a
+	// minute, and never most of the time that's left), instead of Wait.
+	QueueWait time.Duration
+	Run       *Run // shared by the readers of one run; nil for a single paper
 }
 
 // Write rewrites the AI sections of the user's edition for date, one at a
@@ -187,6 +192,7 @@ type writer struct {
 	taste      Taste
 	embedder   Embedder
 	embedModel string
+	embedOff   bool // a queued embedding failed: use only the saved ones
 }
 
 func (w *writer) loadReader(ctx context.Context) error {
@@ -252,27 +258,24 @@ func (w *writer) generate(ctx context.Context, ref, kind string, private bool, r
 		var err error
 		if q, ok := m.(*queuedLocal); ok {
 			// model-hub logs a queued call as a job by itself.
-			err = call(q.job(kind, ref), queuedLimit)
+			wait, total := w.queueLimits(ctx)
+			err = call(q.job(kind, ref, wait), total)
 		} else {
 			err = w.b.Hub.Track(ctx, ref, kind, hubProvider(m), m.Name(), jobReason, func() error {
 				return call(m, 15*time.Minute)
 			})
 		}
 		w.b.log().Info("generate", "provider", m.Provider(), "model", m.Name(), "took", time.Since(start).Round(time.Millisecond), "err", err)
+		if _, ok := m.(*queuedLocal); ok {
+			w.queueResult(ctx, err)
+		} else if m.Provider() == "local" && errors.Is(err, ai.ErrUnavailable) {
+			w.localErr = err // don't wait on it again for every section
+		}
 		if err == nil {
 			return m, nil
 		}
 		if m.Provider() == "local" {
 			why = append(why, "Your own model failed: "+clipErr(err))
-			_, queued := m.(*queuedLocal)
-			switch {
-			case errors.Is(err, ai.ErrUnavailable):
-				w.localErr = err // don't wait on it again for every section
-			case queued && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-				// The queue didn't get to it in time: the next section
-				// would wait just as long.
-				w.localErr = fmt.Errorf("%w: model-hub's queue didn't run it within %s", ai.ErrUnavailable, queuedLimit)
-			}
 		} else {
 			why = append(why, "The cloud model failed: "+clipErr(err))
 		}

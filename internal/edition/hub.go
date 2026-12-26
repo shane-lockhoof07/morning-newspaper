@@ -18,10 +18,52 @@ import (
 // job's ref names the paper section or note it worked on, never the content,
 // and a failure's reason is a short phrase with no user content.
 
-// queuedLimit is how long one queued call may take, waiting included: the
-// queue may be finishing another model's run (up to 30 minutes in
-// model-hub) or waking the GPU machine before this one starts.
-const queuedLimit = 45 * time.Minute
+const (
+	// queueWaitMin is the least time a call may stay queued, and all it gets
+	// once the queue has failed an earlier reader of the same run.
+	queueWaitMin = time.Minute
+	// queuedRun is how long a call may take once it has started: model-hub's
+	// own limit for a big model.
+	queuedRun = 45 * time.Minute
+)
+
+// Run is what the readers of one run (the nightly one) share, so that only
+// one of them waits long for a queue that isn't moving. Use it from one
+// goroutine at a time.
+type Run struct{ queueDown bool }
+
+// queueLimits returns how long a queued call may wait to start, and how long
+// it may take in all. Both leave part of ctx's time over, so that a stuck
+// queue never uses up what the cloud model needs.
+func (w *writer) queueLimits(ctx context.Context) (wait, total time.Duration) {
+	wait = max(w.opt.QueueWait, queueWaitMin)
+	if w.opt.Run != nil && w.opt.Run.queueDown {
+		wait = queueWaitMin
+	}
+	total = wait + queuedRun
+	if end, ok := ctx.Deadline(); ok {
+		left := time.Until(end)
+		wait, total = min(wait, left/3), min(total, left*2/3)
+	}
+	return wait, total
+}
+
+// queueResult notes how a queued call went. If the queue didn't run it in
+// time, or can't be reached, the rest of the paper does without the queue:
+// each further call would wait just as long. It reports whether that's so.
+func (w *writer) queueResult(ctx context.Context, err error) bool {
+	down := errors.Is(err, ai.ErrUnavailable)
+	if !down && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		down, err = true, fmt.Errorf("%w: model-hub's queue didn't finish in time", ai.ErrUnavailable)
+	}
+	if down {
+		w.localErr = err
+	}
+	if w.opt.Run != nil && (down || err == nil) {
+		w.opt.Run.queueDown = down
+	}
+	return down
+}
 
 // queuedLocal is the reader's own model through model-hub's GPU queue.
 type queuedLocal struct{ q ai.Queued }
@@ -36,10 +78,11 @@ func (l *queuedLocal) Generate(ctx context.Context, r ai.Request) (string, error
 // a queued call, and a call waits in the queue until then.
 func (l *queuedLocal) WaitUntilUp(context.Context, time.Duration) error { return nil }
 
-// job is the model for one call, named for model-hub's job log.
-func (l *queuedLocal) job(kind, ref string) ai.Model {
+// job is the model for one call, named for model-hub's job log, that may
+// stay queued for up to wait.
+func (l *queuedLocal) job(kind, ref string, wait time.Duration) ai.Model {
 	q := l.q
-	q.Kind, q.Ref = kind, ref
+	q.Kind, q.Ref, q.MaxWait = kind, ref, wait
 	return &q
 }
 

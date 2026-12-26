@@ -642,7 +642,7 @@ func (s *Server) learnNow(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
 	notice := "learning"
 	if !s.jobs.start(u.ID, 15*time.Minute, func(ctx context.Context) {
-		if err := s.Editions.Learn(ctx, u.ID, edition.Auto); err != nil {
+		if err := s.Editions.Learn(ctx, u.ID, edition.WriteOptions{Provider: edition.Auto, QueueWait: queueWait}); err != nil {
 			s.Log.Warn("learned note", "user", u.ID, "err", err)
 		}
 	}) {

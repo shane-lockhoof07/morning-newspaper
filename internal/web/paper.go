@@ -179,6 +179,10 @@ func (s *Server) showEdition(w http.ResponseWriter, r *http.Request, date, today
 		Notice: notices[r.URL.Query().Get("saved")], Refresh: refresh, Data: v})
 }
 
+// queueWait is how long a call for a job started with a button may stay in
+// model-hub's queue. The job's own time limit can make it shorter.
+const queueWait = 20 * time.Minute
+
 // writeInBackground starts the AI pass over the reader's edition.
 func (s *Server) writeInBackground(userID, date string, opt edition.WriteOptions) bool {
 	return s.jobs.start(userID, time.Hour, func(ctx context.Context) {
@@ -204,7 +208,7 @@ func (s *Server) regenerate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "choose local or cloud", http.StatusBadRequest)
 		return
 	}
-	opt := edition.WriteOptions{Provider: provider, Wait: 30 * time.Second}
+	opt := edition.WriteOptions{Provider: provider, Wait: 30 * time.Second, QueueWait: queueWait}
 	if k := r.PostForm.Get("section"); k != "" {
 		opt.Kinds = []string{k}
 	}
@@ -251,7 +255,7 @@ func (s *Server) buildNow(w http.ResponseWriter, r *http.Request) {
 			}
 			s.Collect.RunAll(ctx, on, 4)
 		}
-		if _, err := s.Editions.Build(ctx, u.ID, edition.WriteOptions{Provider: edition.Auto, Wait: 30 * time.Second}); err != nil {
+		if _, err := s.Editions.Build(ctx, u.ID, edition.WriteOptions{Provider: edition.Auto, Wait: 30 * time.Second, QueueWait: queueWait}); err != nil {
 			s.Log.Error("make paper", "user", u.ID, "err", err)
 		}
 	})
