@@ -185,6 +185,12 @@ kropkis are the paper's own, made by [`cmd/makesudoku`](cmd/makesudoku); a weeke
 [Simon Tatham's Portable Puzzle Collection](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/);
 see [`cmd/makelogic`](cmd/makelogic) and `cmd/makesudoku` to make more.
 
+To print sudoku of your own first, put them in a file, a JSON object on each line, and set
+`PAPER_SUDOKU_FILE` to its path (`.jsonl` or `.jsonl.gz`). Each has a `type` (`classic`, `killer`,
+`kropki` or `jigsaw`), a `level` from 1 (Monday) to 7 (Sunday), `givens` and `solution` (81
+characters, `.` for an empty square), a jigsaw's `regions` or a killer's `cages`, and the `credit`
+and `link` shown with it. They're checked at the start; ask first before using someone else's puzzles.
+
 The crosswords come from [Crosshare](https://crosshare.org/), a free site where people publish
 crosswords. Crosshare rates each puzzle by how its solvers did, and the paper picks one from the
 day's rating band: first the puzzles Crosshare's editors chose (its daily minis and featured

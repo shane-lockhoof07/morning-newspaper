@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"slices"
+	"strings"
 )
 
 //go:embed stock
@@ -19,6 +22,52 @@ var Tapped = []string{Rectangles, Towers, Tracks, LightUp, Tents, Pattern, Map, 
 type Stocked struct {
 	Level int `json:"level"`
 	*Sudoku
+}
+
+// Own is a line of a household's own file of sudoku (ReadOwn), with who made
+// it and where it's from.
+type Own struct {
+	Stocked
+	Credit string `json:"credit"`
+	Link   string `json:"link"`
+}
+
+// ReadOwn reads a file of sudoku, a JSON object for each (gzipped if its name
+// ends in .gz), and checks them all: one that is wrong refuses the file.
+func ReadOwn(path string) ([]Own, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var r io.Reader = f
+	if strings.HasSuffix(path, ".gz") {
+		if r, err = gzip.NewReader(f); err != nil {
+			return nil, err
+		}
+	}
+	out, err := readLines[Own](r)
+	if err != nil {
+		return nil, err
+	}
+	for i, o := range out {
+		switch {
+		case o.Sudoku == nil:
+			err = errors.New("no puzzle")
+		case !slices.Contains(Types, o.Type):
+			err = fmt.Errorf("a sudoku can't be %q", o.Type)
+		case o.Level < 1 || o.Level > 7:
+			err = errors.New("the level goes from 1 (Monday) to 7 (Sunday)")
+		case o.Credit == "" || !strings.HasPrefix(o.Link, "https://"):
+			err = errors.New("it needs a credit, and a link that starts with https://")
+		default:
+			err = o.Check()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("puzzle %d: %w", i+1, err)
+		}
+	}
+	return out, nil
 }
 
 // StockedGame is a line of the rest of the stock: a game ID and its solution.
@@ -75,8 +124,12 @@ func readStock[T any](kind string) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readLines[T](z)
+}
+
+func readLines[T any](r io.Reader) ([]T, error) {
 	var out []T
-	for dec := json.NewDecoder(z); ; {
+	for dec := json.NewDecoder(r); ; {
 		var s T
 		if err := dec.Decode(&s); errors.Is(err, io.EOF) {
 			return out, nil

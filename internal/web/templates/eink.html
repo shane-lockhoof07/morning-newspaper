@@ -53,6 +53,7 @@
 {{range .Logic}}{{if eq .Slot "sudoku"}}
 <div class="xw-puzzle" id="{{.Slot}}">
 <h2>{{.Name}} <span class="by">{{.LevelLabel}}</span></h2>
+{{if .Link}}<p class="by">{{.CreditStart}} <a href="{{.Link}}">{{.Credit}}</a></p>{{end}}
 {{if .Solved}}<p><strong>{{if .Revealed}}Finished, with some numbers shown.{{else}}Solved! Every number is right.{{end}}</strong></p>
 {{else if .Checked}}<p><strong>{{if .Wrong}}{{.Wrong}} wrong number{{if ne .Wrong 1}}s{{end}}, struck through.{{else}}Everything so far is right.{{end}}</strong></p>
 {{else if .Full}}<p><strong>Every square is filled, but something isn't right yet.</strong></p>{{end}}

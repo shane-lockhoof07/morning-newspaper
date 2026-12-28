@@ -2,8 +2,10 @@ package logic
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,12 +101,12 @@ func TestPickAvoidsUsed(t *testing.T) {
 	}
 	p := planned{Easy, LightUp, 1}
 	for range 5 {
-		if got, err := pick(ctx, st, p, rand.IntN); err != nil || got.Solution != left {
+		if got, err := pick(ctx, st, p, nil, rand.IntN); err != nil || got.Solution != left {
 			t.Fatalf("picked a used one: %v", err)
 		}
 	}
 	st.SaveLogic(ctx, store.LogicPuzzle{Date: "x", Slot: Easy, Type: LightUp, Puzzle: "{}", Solution: left})
-	if _, err := pick(ctx, st, p, rand.IntN); err != nil {
+	if _, err := pick(ctx, st, p, nil, rand.IntN); err != nil {
 		t.Errorf("all used: %v", err)
 	}
 }
@@ -384,7 +386,7 @@ func TestMakeOnce(t *testing.T) {
 		t.Errorf("%d missing, %v", n, err)
 	}
 	for range 2 {
-		if err := Make(ctx, st, d); err != nil {
+		if err := Make(ctx, st, d, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -399,5 +401,51 @@ func TestMakeOnce(t *testing.T) {
 	}
 	if n, err := Missing(ctx, st, d); err != nil || n != 0 {
 		t.Errorf("%d missing, %v", n, err)
+	}
+}
+
+func TestOwnSudoku(t *testing.T) {
+	ctx, st := context.Background(), testStore(t)
+	all, err := Stock(Killer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := Own{Stocked: all[0], Credit: "Someone", Link: "https://example.com/1"}
+	write := func(o Own) string {
+		b, _ := json.Marshal(o)
+		path := filepath.Join(t.TempDir(), "own.jsonl")
+		if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	own, err := ReadOwn(write(row))
+	if err != nil || len(own) != 1 {
+		t.Fatalf("%d, %v", len(own), err)
+	}
+	p := planned{SudokuSlot, Killer, row.Level}
+	got, err := pick(ctx, st, p, own, rand.IntN)
+	if err != nil || got.Solution != row.Solution || got.Credit != "Someone" || got.Link != row.Link {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got.Date = "2026-01-01"
+	if err := st.SaveLogic(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pick(ctx, st, p, own, rand.IntN); err != nil || got.Link != TathamLink {
+		t.Errorf("once it's used: %+v, %v", got, err)
+	}
+	for name, spoil := range map[string]func(*Own){
+		"no credit":     func(o *Own) { o.Credit = "" },
+		"another link":  func(o *Own) { o.Link = "javascript:alert(1)" },
+		"another level": func(o *Own) { o.Level = 8 },
+		"another type":  func(o *Own) { o.Sudoku = &Sudoku{Type: "../x", Givens: o.Givens, Solution: o.Solution} },
+		"no cages":      func(o *Own) { o.Sudoku = &Sudoku{Type: Killer, Givens: o.Givens, Solution: o.Solution} },
+	} {
+		bad := row
+		spoil(&bad)
+		if _, err := ReadOwn(write(bad)); err == nil {
+			t.Errorf("%s is fine", name)
+		}
 	}
 }

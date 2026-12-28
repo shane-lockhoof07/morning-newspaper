@@ -37,7 +37,7 @@
 <h2>{{.Name}} <span class="level">{{.LevelLabel}}</span></h2>
 <div class="logic-grid">{{.PaperSVG}}</div>
 {{template "how" .}}
-{{if .Link}}<p class="credit">Made with {{.Credit}}: {{.Link}}</p>{{end}}
+{{if .Link}}<p class="credit">{{.CreditStart}} {{.Credit}}: {{.Link}}</p>{{end}}
 </div>
 {{end}}
 {{with .Constants}}<div class="sheet logic constants">
@@ -46,7 +46,7 @@
   <div class="logic-grid">{{.PaperSVG}}</div>
   <div class="beside"><h2>{{.Name}} <span class="level">{{.LevelLabel}}</span></h2>{{template "how" .}}</div>
 </section>{{end}}
-{{with index . 0}}<p class="credit">Made with {{.Credit}}: {{.Link}}</p>{{end}}
+{{with index . 0}}<p class="credit">{{.CreditStart}} {{.Credit}}: {{.Link}}</p>{{end}}
 </div>
 {{end}}
 {{with .Sizes}}<div class="sheet logic sizes">
@@ -54,7 +54,7 @@
 <h2>{{.Name}}</h2>{{end}}
 <div class="three">{{range .}}<div class="{{.LevelLabel}}"><h3>{{.LevelLabel}}</h3>{{.PaperSVG}}</div>{{end}}
 {{with index . 0}}{{template "how" .}}{{end}}</div>
-{{with index . 0}}<p class="credit">Made with {{.Credit}}: {{.Link}}</p>{{end}}
+{{with index . 0}}<p class="credit">{{.CreditStart}} {{.Credit}}: {{.Link}}</p>{{end}}
 </div>
 {{end}}
 <script src="{{asset .Base "print.js"}}" defer></script>

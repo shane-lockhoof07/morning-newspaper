@@ -9,13 +9,14 @@
   {{if $p.Board}}<input type="hidden" name="at" value="">
   <input type="hidden" name="notes" value="{{$p.Notes}}">
   {{template "board" $p.Board}}
+  <p class="placed needs-script hidden" id="placed" aria-label="Numbers still to place">{{range $p.Board.Numbers}}<span data-digit="{{.}}">{{.}}</span>{{end}}</p>
   {{else}}<input type="hidden" name="state" value="{{$p.State}}">
   <div class="scene-board{{if $p.Tangle}} tangle{{end}}">{{$p.ScreenSVG}}</div>
   <noscript><p class="hint">Without scripts, {{if $p.Tangle}}this one can't be played.{{else}}you can <a href="{{$b}}/puzzles/{{$p.Date}}/{{$p.Slot}}/eink">play it on its e-reader page</a>.{{end}}</p></noscript>{{end}}
-  <p class="hint play">{{$p.Play}}{{if $p.Drags}}<span class="with-mouse"> You can also drag over several.</span>{{end}}</p>
+  <p class="hint play">{{$p.Play}}{{if $p.Board}}<span class="with-mouse"> The N key does that too.</span>{{end}}{{if $p.Drags}}<span class="with-mouse"> You can also drag over several.</span>{{end}}</p>
   <div class="puzzle-buttons">
     <button name="do" value="save" id="save"{{if not $p.Board}} class="hidden"{{end}}>Save</button>
-    {{if $p.Board}}<button type="button" id="notes" class="secondary needs-script hidden" aria-pressed="false">Notes</button>{{end}}
+    {{if $p.Board}}<button type="button" id="notes-button" class="secondary needs-script hidden" aria-pressed="false" title="Or press N">Notes</button>{{end}}
     {{if not $p.Board}}<button type="button" id="undo" class="secondary needs-script hidden" disabled>Undo</button>{{end}}
     <button name="do" value="check" class="secondary">Check</button>
     {{if $p.Board}}<button name="do" value="number" class="secondary needs-script hidden">Show this number</button>{{end}}
@@ -31,7 +32,7 @@
     <button name="do" value="reveal" class="link">Show the whole solution</button> ·
     <button name="do" value="clear" class="link danger">{{if $p.Tangle}}Put the dots back{{else}}Clear the grid{{end}}</button></details>
 </form>
-<p class="writers">{{if $p.Link}}Made with <a href="{{$p.Link}}" rel="noopener">{{$p.Credit}}</a>. {{end}}<a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>
+<p class="writers">{{if $p.Link}}{{$p.CreditStart}} <a href="{{$p.Link}}" rel="noopener">{{$p.Credit}}</a>. {{end}}<a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>
 <script src="{{asset $b "puzzle-save.js"}}" defer></script>
 <script src="{{asset $b $p.Script}}" defer></script>
 {{end}}
