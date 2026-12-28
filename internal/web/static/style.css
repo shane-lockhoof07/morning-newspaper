@@ -227,3 +227,62 @@ table.xw { border-collapse: collapse; table-layout: fixed; width: 100%; border: 
 .puzzle-more { margin: 1.5rem 0; font: 14px var(--sans); }
 .puzzle-more summary { cursor: pointer; color: var(--muted); margin-bottom: .5rem; }
 @media (max-width: 600px) { .clues { grid-template-columns: 1fr; } .puzzle.daily .clues ol { max-height: none; } }
+
+/* ---- sudoku ---- */
+table.sk { position: relative; border-collapse: collapse; table-layout: fixed; width: 100%; max-width: 34rem; border: 3px solid var(--ink); background: #fff; }
+.sk td { position: relative; border: 1px solid #a49f94; padding: 0; text-align: center; }
+.sk td::before { content: ""; display: block; padding-top: 100%; }
+.sk td.rt { border-top: 3px solid var(--ink); }
+.sk td.rl { border-left: 3px solid var(--ink); }
+.sk td b, .sk td input:not([type=radio]):not([type=checkbox]) { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; display: flex; align-items: center; justify-content: center; text-align: center; font: clamp(17px, 5.4vw, 30px)/1 var(--sans); }
+.sk td b { font-weight: 600; }
+.sk td input:not([type=radio]):not([type=checkbox]) { color: #24457f; caret-color: transparent; cursor: pointer; }
+.sk input::selection { background: transparent; color: inherit; }
+.sk input:focus { outline: none; }
+.sk td.sees { background: #eef2f8; }
+.sk td.same { background: #cfdcf0; }
+.sk td.here, .sk td:focus-within { background: #f6d878; }
+.sk td.mark { background: #f6e6b4; }
+.sk td.wrong input:not([type=radio]):not([type=checkbox]) { color: #b3261e; text-decoration: line-through; }
+.sk .cage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border: 0 dashed #6b665c; pointer-events: none; }
+.sk .cage.ct { top: 3px; border-top-width: 1px; }
+.sk .cage.cr { right: 3px; border-right-width: 1px; }
+.sk .cage.cb { bottom: 3px; border-bottom-width: 1px; }
+.sk .cage.cl { left: 3px; border-left-width: 1px; }
+.sk .sum { position: absolute; top: 1px; left: 2px; z-index: 1; padding: 0 1px; background: #fff; font: clamp(9px, 2.5vw, 13px)/1.1 var(--sans); pointer-events: none; }
+.sk .dot { position: absolute; z-index: 2; width: 26%; height: 26%; max-width: 13px; max-height: 13px; border: 1.5px solid var(--ink); border-radius: 50%; pointer-events: none; }
+.sk .dot.white { background: #fff; }
+.sk .dot.black { background: var(--ink); }
+.sk .dot.right { top: 50%; left: 100%; transform: translate(-50%, -50%); }
+.sk .dot.below { left: 50%; top: 100%; transform: translate(-50%, -50%); }
+.rules { margin: 1.25rem 0; font: 16px/1.5 var(--sans); }
+.rules h2 { font: 13px var(--sans); letter-spacing: .12em; text-transform: uppercase; }
+.rules ul { margin: .5rem 0; padding-left: 1.2rem; }
+.rules summary { cursor: pointer; color: var(--accent); padding: .4rem 0; }
+.example { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: flex-start; margin-top: .5rem; }
+.example > div { flex: 1 1 14rem; }
+.example p { margin: 0 0 .5rem; }
+table.sk.sample { width: auto; flex: none; }
+.sk.sample td { width: 3rem; }
+.sk.sample td b { font-size: 24px; }
+.sk .notes { position: absolute; right: 2px; bottom: 2px; left: 2px; color: #5f5b53; font: clamp(8px, 2.3vw, 12px)/1.05 var(--sans); text-align: center; pointer-events: none; }
+.sk th { padding: 0; font: clamp(15px, 4.4vw, 22px)/1 var(--sans); }
+table.sk.clued { border: 0; background: none; max-width: 28rem; }
+.sk.clued td { border-color: #6b665c; background-color: #fff; }
+.sk.sample th { width: 1.6rem; height: 1.8rem; font-size: 16px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+/* ---- the puzzles that are tapped ---- */
+.scene-board { max-width: 34rem; }
+.scene-board svg { display: block; width: 100%; height: auto; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (hover: none) { .with-mouse { display: none; } }
+.scene-board.tangle svg { background: #fff; border: 2px solid var(--ink); touch-action: none; cursor: default; }
+.tangle line { stroke: #4d4a43; stroke-width: 5; }
+.tangle line.crossed { stroke: #c2554c; }
+.tangle circle { fill: #93bddb; stroke: var(--ink); stroke-width: 5; cursor: grab; }
+.tangle circle.held { fill: #f6d878; cursor: grabbing; }
+.scene-sample { flex: none; width: 11rem; }
+.untangle .scene-sample { width: 16rem; }
+.scene-sample svg { display: block; width: 100%; height: auto; }
+.play { max-width: 34rem; margin: .6rem 0 0; }

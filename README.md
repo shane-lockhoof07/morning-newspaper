@@ -169,10 +169,23 @@ everything the paper collected from it.
 
 ## Puzzles (optional)
 
-*Settings › AI › Puzzles* turns on a mini (5 by 5) and a daily (15 by 15) crossword every night.
-Monday's are the easiest and Saturday's the hardest; Sunday's are about as hard as Thursday's.
+*Settings › AI › Puzzles* turns on the day's puzzles, every night: a mini (5 by 5) and a daily (15 by
+15) crossword, a sudoku, Rectangles, Towers and Tracks. Monday's are the easiest and they get harder
+through the week to Sunday (Saturday's and Sunday's crosswords are equally hard). The sudoku takes
+turns between normal, killer, kropki and jigsaw.
 
-They come from [Crosshare](https://crosshare.org/), a free site where people publish
+There's also another puzzle each day, in an easy, a medium and a hard size: Light Up on Monday, then
+Tents, Pattern, Map, Bridges, Untangle and Galaxies. Untangle is all dragging, so on Saturdays the
+printed page and the e-reader have Light Up or Tents instead.
+
+Every logic puzzle comes with its rules and an example. They ship with the app in
+[`internal/logic/stock`](internal/logic/stock), and each has been checked against its rules. The
+kropkis are the paper's own, made by [`cmd/makesudoku`](cmd/makesudoku); a weekend one can take some
+"if this were a 4, that couldn't work". All the others were made with
+[Simon Tatham's Portable Puzzle Collection](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/);
+see [`cmd/makelogic`](cmd/makelogic) and `cmd/makesudoku` to make more.
+
+The crosswords come from [Crosshare](https://crosshare.org/), a free site where people publish
 crosswords. Crosshare rates each puzzle by how its solvers did, and the paper picks one from the
 day's rating band: first the puzzles Crosshare's editors chose (its daily minis and featured
 puzzles), then any other. It never prints one twice, and only puzzles it can show as they were
@@ -189,10 +202,11 @@ puzzle with a clue that fails isn't printed. Use the biggest model you can run f
 [model-hub](https://github.com/shane-lockhoof07/model-hub) set up, the calls go through its queue.
 
 Each reader solves them on their own. They can play in the browser, where the grid saves as you
-type and buttons check or show a letter, a word or the whole grid, or on the e-reader page, which has them just before the full stories as plain forms (tap a
-square, type, then Save or Check) that work on an old e-reader through its link. *Print both on one
-page* on the Puzzles page sets the day's two on a sheet of Letter paper, with blank grids.
-Long clues carry onto the back.
+type and buttons check it or show some of it, or on the e-reader page, which has them just before the full stories as plain forms (tap a
+square, type, then Save or Check) that work on an old e-reader through its link. *Print them* on
+the Puzzles page takes four sheets of Letter paper: the two crosswords, where long clues carry onto
+the back; the sudoku; Rectangles, Towers and Tracks; and the day's three sizes. On an e-reader, the
+logic puzzles other than the sudoku have pages of their own, where you tap a picture of the board.
 
 ## Workout Tracker (optional)
 
@@ -257,7 +271,7 @@ paper collect          fetch every enabled source now
 paper edition          make today's paper from what was collected
 paper create-user      add a user from the terminal
 paper snapshot         copy the database while the app runs (--dir DIRECTORY)
-paper puzzles          make today's crosswords now, if they're turned on
+paper puzzles          make today's puzzles now, if they're turned on
 paper puzzle-samples   write sample crosswords through model-hub and print them
 paper new-master-key   print a key for PAPER_MASTER_KEYS
 paper migrate          apply database migrations and exit

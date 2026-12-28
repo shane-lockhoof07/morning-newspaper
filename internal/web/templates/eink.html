@@ -12,7 +12,7 @@
 <body>
 {{with .Cover}}<div class="cover"><img src="{{.}}" alt=""></div>{{end}}
 <header>{{with .Masthead}}<img class="masthead" src="{{.}}" alt="The Morning Edition">{{else}}<div class="name">The Morning Edition</div>{{end}}<div class="date">{{.Date}}</div>
-  <nav><a href="{{.EpubURL}}">Download as an e-book</a>{{if .Puzzles}} · <a href="#puzzles">Puzzles</a>{{end}}{{with .FullURL}} · <a href="{{.}}">Full version</a>{{end}}</nav></header>
+  <nav><a href="{{.EpubURL}}">Download as an e-book</a>{{if or .Puzzles .Logic}} · <a href="#puzzles">Puzzles</a>{{end}}{{with .FullURL}} · <a href="{{.}}">Full version</a>{{end}}</nav></header>
 {{if not .Chapters}}<p>Nothing to print today.</p>{{end}}
 {{range .Chapters}}
 {{if eq .File "stories"}}{{template "puzzles" $}}{{end}}
@@ -27,7 +27,7 @@
 
 {{/* The day's crosswords as plain forms: tap a square, type, and press Save
    or Check. Old e-reader browsers run no script, so nothing here needs one. */}}
-{{define "puzzles"}}{{if .Puzzles}}{{$top := .}}
+{{define "puzzles"}}{{if or .Puzzles .Logic}}{{$top := .}}
 <section id="puzzles"><h1>Puzzles</h1>
 {{range .Puzzles}}
 <div class="xw-puzzle" id="{{.Kind}}">
@@ -50,5 +50,26 @@
 </form>
 </div>
 {{end}}
+{{range .Logic}}{{if eq .Slot "sudoku"}}
+<div class="xw-puzzle" id="{{.Slot}}">
+<h2>{{.Name}} <span class="by">{{.LevelLabel}}</span></h2>
+{{if .Solved}}<p><strong>{{if .Revealed}}Finished, with some numbers shown.{{else}}Solved! Every number is right.{{end}}</strong></p>
+{{else if .Checked}}<p><strong>{{if .Wrong}}{{.Wrong}} wrong number{{if ne .Wrong 1}}s{{end}}, struck through.{{else}}Everything so far is right.{{end}}</strong></p>
+{{else if .Full}}<p><strong>Every square is filled, but something isn't right yet.</strong></p>{{end}}
+<form method="post" action="{{$top.PuzzleURL}}{{.Date}}/{{.Slot}}" autocomplete="off">
+{{with $top.Edition}}<input type="hidden" name="from" value="eink"><input type="hidden" name="edition" value="{{.}}">{{end}}
+{{template "board" .Board}}
+<p class="xw-buttons"><button name="do" value="save">Save</button> <button name="do" value="check">Check</button></p>
+<h3>How to solve it</h3>
+<ul class="clues">{{range .Rules}}<li>{{.}}</li>{{end}}</ul>
+<h3>Example</h3>
+{{template "sample" .Sample}}
+<ul class="clues">{{range .Example.Text}}<li>{{.}}</li>{{end}}</ul>
+<p class="by"><button name="do" value="reveal" class="link">Show the solution</button></p>
+</form>
+</div>
+{{end}}{{end}}
+{{if .Logic}}<div class="xw-puzzle"><h2>More puzzles</h2>
+<ul class="more-puzzles">{{range .Logic}}{{if ne .Slot "sudoku"}}<li><a href="{{$top.PuzzleURL}}{{.Date}}/{{.Slot}}/eink">{{.Name}}</a> <span class="by">{{.LevelLabel}}{{if .Solved}} · solved{{else if .Filled}} · started{{end}}</span></li>{{end}}{{end}}</ul></div>{{end}}
 </section>
 {{end}}{{end}}

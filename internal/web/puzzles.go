@@ -11,11 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"ai-newspaper/internal/logic"
 	"ai-newspaper/internal/puzzle"
 	"ai-newspaper/internal/store"
 )
 
-// PuzzleMaker makes a date's crosswords, those it doesn't have yet.
+// PuzzleMaker makes a date's puzzles, those it doesn't have yet.
 type PuzzleMaker interface {
 	Make(ctx context.Context, date time.Time) error
 }
@@ -54,11 +55,11 @@ type puzzleView struct {
 	Rows                   [][]puzzleCell
 	Across, Down           []puzzleClue
 	Size                   int
-	Other                  *puzzleLink // the same day's other puzzle, if there is one
-	CheckedWord            string      // "12 Across" when only that word was checked
-	WordFull               bool        // and every square of it has a letter
-	At, Word               string      // where the cursor was: a square and a clue's ID
-	Checked                bool        // wrong letters are marked
+	Others                 []puzzleLink // the same day's other puzzles
+	CheckedWord            string       // "12 Across" when only that word was checked
+	WordFull               bool         // and every square of it has a letter
+	At, Word               string       // where the cursor was: a square and a clue's ID
+	Checked                bool         // wrong letters are marked
 	Wrong                  int
 	Full                   bool // every square has a letter
 }
@@ -159,7 +160,7 @@ func (v *puzzleView) clue(id string) *puzzleClue {
 // puzzleList shows the latest puzzles.
 func (s *Server) puzzleList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	ps, err := s.Store.PuzzlesFor(ctx, userFrom(ctx).ID, "", 60)
+	links, err := s.puzzleLinks(ctx, userFrom(ctx).ID, "", 60)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -174,13 +175,9 @@ func (s *Server) puzzleList(w http.ResponseWriter, r *http.Request) {
 		Puzzles     []puzzleLink
 	}
 	var days []day
-	last := ""
-	for _, p := range ps {
-		if p.Date != last {
-			d, _ := time.Parse("2006-01-02", p.Date)
-			days, last = append(days, day{Label: d.Format("Monday, January 2"), Date: p.Date}), p.Date
-		}
-		days[len(days)-1].Puzzles = append(days[len(days)-1].Puzzles, linkTo(p))
+	for _, l := range links {
+		d, _ := time.Parse("2006-01-02", l[0].Date)
+		days = append(days, day{d.Format("Monday, January 2"), l[0].Date, l})
 	}
 	today, err := s.puzzleDay(ctx)
 	if err != nil {
@@ -193,6 +190,9 @@ func (s *Server) puzzleList(w http.ResponseWriter, r *http.Request) {
 			missing++
 		}
 	}
+	if n, err := logic.Missing(ctx, s.Store, today); err == nil {
+		missing += n
+	}
 	busy, refresh := s.jobs.busy(puzzleJob), 0
 	if busy {
 		refresh = 20
@@ -202,10 +202,13 @@ func (s *Server) puzzleList(w http.ResponseWriter, r *http.Request) {
 }
 
 // puzzleLink is a puzzle in a list.
-type puzzleLink struct{ Date, Kind, Name, Level, State string }
+type puzzleLink struct {
+	Date, Kind, Name, Level, State string
+	Sized                          bool // one of three sizes, told apart by level
+}
 
 func linkTo(p store.Puzzle) puzzleLink {
-	l := puzzleLink{p.Date, p.Kind, puzzleName(p.Kind), puzzle.Level(p.Level).Label(), ""}
+	l := puzzleLink{Date: p.Date, Kind: p.Kind, Name: puzzleName(p.Kind), Level: puzzle.Level(p.Level).Label()}
 	switch {
 	case p.Solved && p.Revealed:
 		l.State = "finished"
@@ -259,6 +262,10 @@ func (s *Server) puzzleFrom(w http.ResponseWriter, r *http.Request) *store.Puzzl
 }
 
 func (s *Server) puzzlePage(w http.ResponseWriter, r *http.Request) {
+	if logic.IsSlot(r.PathValue("kind")) {
+		s.logicPage(w, r)
+		return
+	}
 	p := s.puzzleFrom(w, r)
 	if p == nil {
 		return
@@ -276,16 +283,9 @@ func (s *Server) puzzlePage(w http.ResponseWriter, r *http.Request) {
 	if q.Get("check") == "word" {
 		v.checkWord(q.Get("word"))
 	}
-	day, err := s.Store.PuzzlesFor(r.Context(), userFrom(r.Context()).ID, p.Date, 2)
-	if err != nil {
+	if v.Others, err = s.otherPuzzles(r.Context(), userFrom(r.Context()).ID, p.Date, p.Kind); err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	for _, o := range day {
-		if o.Kind != p.Kind {
-			l := linkTo(o)
-			v.Other = &l
-		}
 	}
 	w.Header().Set("Content-Security-Policy", puzzleCSP)
 	s.render(w, r, "puzzle", http.StatusOK, view{Title: v.Name + ", " + v.DateLabel, Data: v})
@@ -296,6 +296,10 @@ func (s *Server) puzzlePage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) playPuzzle(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	if logic.IsSlot(r.PathValue("kind")) {
+		s.playLogic(w, r)
 		return
 	}
 	p := s.puzzleFrom(w, r)

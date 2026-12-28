@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var form = document.getElementById("puzzle");
-  if (!form || !window.fetch || !window.URLSearchParams) return;
+  if (!form || !window.fetch || !window.URLSearchParams || !window.puzzleSaver) return;
 
   var inputs = {}; // by square
   form.querySelectorAll(".xw input").forEach(function (el) { inputs[el.name.slice(1)] = el; });
@@ -14,6 +14,11 @@
   var bar = document.getElementById("current-clue");
   var fields = form.elements; // word, at and clue say where the cursor is
   var down = false, cell = null, word = null;
+  var saveSoon = window.puzzleSaver(form);
+  function changed(c) {
+    inputs[c].parentNode.classList.remove("wrong");
+    saveSoon(Object.keys(inputs).every(function (k) { return inputs[k].value; }));
+  }
 
   form.querySelectorAll(".needs-script").forEach(function (b) { b.classList.remove("hidden"); });
   document.getElementById("save").classList.add("hidden");
@@ -63,47 +68,6 @@
       if (inputs[n]) { go(String(n)); return; }
     }
   }
-
-  // ---- saving ----
-  var timer = null, unsaved = false, saving = false;
-  function body() {
-    var b = new URLSearchParams(new FormData(form));
-    b.set("do", "autosave");
-    return b;
-  }
-  function save() {
-    clearTimeout(timer);
-    timer = null;
-    if (saving) { timer = setTimeout(save, 300); return; } // one at a time, in order
-    unsaved = false;
-    saving = true;
-    fetch(form.action, { method: "POST", body: body(), credentials: "same-origin" }).then(function (r) {
-      if (!r.ok || r.redirected) throw new Error("not saved");
-      return r.json();
-    }).then(function (r) {
-      saving = false;
-      document.getElementById("save").classList.add("hidden");
-      if (r.solved) document.getElementById("solved").classList.remove("hidden");
-    }).catch(function () { // offline or signed out: offer the button, and try again later
-      saving = false;
-      unsaved = true;
-      document.getElementById("save").classList.remove("hidden");
-    });
-  }
-  function changed(c) {
-    inputs[c].parentNode.classList.remove("wrong");
-    unsaved = true;
-    clearTimeout(timer);
-    var full = Object.keys(inputs).every(function (k) { return inputs[k].value; });
-    timer = setTimeout(save, full ? 0 : 1200);
-  }
-  function leaving() {
-    if (unsaved && navigator.sendBeacon) { navigator.sendBeacon(form.action, body()); unsaved = false; }
-  }
-  var posting = false;
-  form.addEventListener("submit", function () { posting = true; clearTimeout(timer); });
-  window.addEventListener("pagehide", function () { if (!posting) leaving(); });
-  document.addEventListener("visibilitychange", function () { if (document.hidden && !posting) leaving(); });
 
   // ---- keys and taps ----
   Object.keys(inputs).forEach(function (c) {

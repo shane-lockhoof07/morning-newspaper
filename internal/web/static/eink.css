@@ -64,3 +64,33 @@ table.xw td.wrong input { text-decoration: line-through; }
 .xw-puzzle h3 { font-size: .8em; text-transform: uppercase; letter-spacing: .12em; margin: 1em 0 .2em; }
 ul.clues { list-style: none; padding: 0; margin: 0; font-size: .85em; }
 ul.clues li { margin: .2em 0; }
+
+/* Sudoku: the same, with thick lines round the regions. */
+table.sk { border-collapse: collapse; border: 3px solid #111; margin: .6em auto; table-layout: fixed; background: #fff; }
+table.sk td { border: 1px solid #888; padding: 0; position: relative; width: 2.6em; height: 2.6em; text-align: center; vertical-align: middle; }
+table.sk td.rt { border-top: 3px solid #111; }
+table.sk td.rl { border-left: 3px solid #111; }
+table.sk td b { font-size: 1.3em; }
+table.sk td input { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: #111;
+  font: 1.3em Georgia, "Droid Serif", serif; text-align: center; }
+table.sk td.wrong, table.sk td.mark { background: #ccc; }
+table.sk td.wrong input { text-decoration: line-through; }
+.sk .cage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border: 0 dashed #333; pointer-events: none; }
+.sk .cage.ct { top: 3px; border-top-width: 1px; }
+.sk .cage.cr { right: 3px; border-right-width: 1px; }
+.sk .cage.cb { bottom: 3px; border-bottom-width: 1px; }
+.sk .cage.cl { left: 3px; border-left-width: 1px; }
+.sk .sum { position: absolute; top: 0; left: 1px; padding: 0 1px; background: #fff; font-size: .6em; line-height: 1.15; }
+.sk .dot { position: absolute; z-index: 2; width: .5em; height: .5em; border: 2px solid #111; border-radius: 1em; pointer-events: none; }
+.sk .dot.white { background: #fff; }
+.sk .dot.black { background: #111; }
+.sk .dot.right { top: 50%; right: -.4em; margin-top: -.35em; }
+.sk .dot.below { left: 50%; bottom: -.4em; margin-left: -.35em; }
+table.sk .notes { display: none; }
+table.sk th { width: 1.6em; height: 1.6em; padding: 0; text-align: center; vertical-align: middle; }
+table.sk.clued { border: 0; background: transparent; }
+table.sk.clued td { border: 1px solid #111; background: #fff; }
+.tap { text-align: center; }
+.tap input, .tap img { border: 0; padding: 0; }
+.more-puzzles { list-style: none; padding: 0; }
+.more-puzzles li { margin: .7em 0; font-size: 1.1em; }

@@ -13,7 +13,7 @@
 //	paper snapshot --dir /backup
 //	                           copy the database there while the app runs (what the
 //	                           nightly backup does)
-//	paper puzzles              make today's crosswords now, if they're turned on
+//	paper puzzles              make today's puzzles now, if they're turned on
 //	paper puzzle-samples [--day monday] [--minis 5] [--dailies 0] [--model gemma4:26b]
 //	                           write sample crosswords as hard as that day's through
 //	                           model-hub's queue and print them (no database)
@@ -67,6 +67,7 @@ import (
 	"ai-newspaper/internal/crypto"
 	"ai-newspaper/internal/db"
 	"ai-newspaper/internal/edition"
+	"ai-newspaper/internal/logic"
 	"ai-newspaper/internal/modelhub"
 	"ai-newspaper/internal/nightly"
 	"ai-newspaper/internal/notify"
@@ -405,6 +406,13 @@ func seedDemo(st *store.Store, runner *collect.Runner, builder *edition.Builder)
 		return err
 	}
 	if err := st.SavePuzzleSettings(ctx, store.PuzzleSettings{Enabled: true}); err != nil {
+		return err
+	}
+	day, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return err
+	}
+	if err := logic.MakeSame(ctx, st, day); err != nil {
 		return err
 	}
 	return st.SavePuzzle(ctx, store.Puzzle{Date: date, Kind: puzzle.Mini, Level: 1, Model: "a person",

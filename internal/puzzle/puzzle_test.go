@@ -44,7 +44,7 @@ func TestTheWeekGetsHarder(t *testing.T) {
 			t.Errorf("%s isn't harder than the day before", d)
 		}
 	}
-	if l := LevelFor(time.Sunday); l != LevelFor(time.Thursday) || l.style() == "" {
+	if l := LevelFor(time.Sunday); l != LevelFor(time.Saturday) || l.style() == "" {
 		t.Errorf("Sunday is %d", l)
 	}
 	if pattern("BANKS", 0) != "B____" || pattern("BANKS", 1) != "B_N_S" || pattern("BANKS", 2) != "B_NK_" {
