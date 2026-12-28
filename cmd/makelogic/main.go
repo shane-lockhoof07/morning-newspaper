@@ -1,7 +1,7 @@
 // makelogic writes the stock of logic puzzles other than sudoku that ships
 // with the paper, in internal/logic/stock. It runs on a PC, once in a while:
 //
-//	cmd/makelogic/answers.sh SOURCE_DIR DIR
+//	cmd/makelogic/answers/answers.sh SOURCE_DIR DIR
 //	go run ./cmd/makelogic --in DIR
 //
 // answers.sh has Simon Tatham's Portable Puzzle Collection make the puzzles
