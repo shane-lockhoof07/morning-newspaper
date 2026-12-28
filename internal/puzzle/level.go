@@ -8,10 +8,11 @@ import "time"
 type Level int
 
 // LevelFor is a day's level: harder from Monday to Saturday, as American
-// newspapers do it. Sunday is like a Thursday.
+// newspapers do it. Unlike theirs, Sunday's is as hard as Saturday's, so that
+// the week ends with the hardest puzzles.
 func LevelFor(d time.Weekday) Level {
 	if d == time.Sunday {
-		return 4
+		return 6
 	}
 	return Level(d)
 }

@@ -43,8 +43,39 @@ li b { display: inline-block; min-width: 1.6em; text-indent: 0; }
 .dense { font-size: 7.5pt; line-height: 1.14; }
 .dense .main-grid { flex-basis: 4.1in; }
 
+/* The logic puzzles, each with its rules and an example. */
+.logic { font-size: 10pt; line-height: 1.32; }
+.logic > h2 { font-size: 14pt; text-align: center; }
+.logic-grid { width: 6.1in; margin: 6pt auto 10pt; }
+.how { display: flex; gap: .3in; }
+.how > div { flex: 1; min-width: 0; }
+.how h3:first-child { margin-top: 0; }
+.how ul { margin: 0; padding: 0; list-style: none; }
+.how li { padding: 0; text-indent: 0; margin-bottom: 3pt; }
+.how p { margin: 0 0 2pt; }
+.sample { width: 1.3in; margin: 3pt 0 4pt; }
+.scene { display: block; width: 100%; height: auto; }
+
+/* Rectangles, towers and tracks: the grid, and beside it how to solve it. */
+.constants { font-size: 7.8pt; line-height: 1.24; }
+.constants section { display: flex; gap: .25in; align-items: flex-start; margin-bottom: .1in; break-inside: avoid; }
+.constants .logic-grid { flex: 0 0 2.95in; width: 2.95in; margin: 0; }
+.constants .how { gap: .18in; }
+.constants .sample { width: .95in; }
+
+/* The day's own puzzle in three sizes: easy and how to solve it on the left,
+   medium and hard on the right. */
+.sizes { font-size: 9pt; line-height: 1.28; }
+.three { display: grid; grid-template: auto 1fr / 3.1in 4.2in; column-gap: .35in; row-gap: .08in; margin-top: 4pt; }
+.three .Easy { grid-area: 1 / 1; width: 2.9in; }
+.three .Medium { grid-area: 1 / 2; width: 3.6in; }
+.three .Hard { grid-area: 2 / 2; }
+.three .how { grid-area: 2 / 1; flex-direction: column; gap: .1in; }
+.three .how > div { flex: none; }
+
 @media print {
   html, body { background: #fff; }
   .toolbar { display: none; }
+  .logic:not(:nth-child(2)) { break-before: page; }
   .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
 }

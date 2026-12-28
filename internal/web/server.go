@@ -68,7 +68,7 @@ type Server struct {
 	// GoogleClient and GoogleEndpoints reach Google (zero endpoints: the real ones).
 	GoogleClient    *http.Client
 	GoogleEndpoints google.Endpoints
-	// Puzzles makes the crosswords on demand; nil hides the button.
+	// Puzzles makes the puzzles on demand; nil hides the button.
 	Puzzles PuzzleMaker
 	// Version is this build's version, for Settings › Updates.
 	Version string
@@ -110,14 +110,14 @@ func (s *Server) Handler() (http.Handler, error) {
 		},
 	}
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"setup", "login", "join", "privacy", "home", "settings", "edition", "editions", "puzzles", "puzzle"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
+	for _, name := range []string{"setup", "login", "join", "privacy", "home", "settings", "edition", "editions", "puzzles", "puzzle", "logic"} {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
 		}
 		s.pages[name] = t
 	}
-	eink, err := template.New("eink.html").Funcs(funcs).ParseFS(templateFS, "templates/eink.html")
+	eink, err := template.New("eink.html").Funcs(funcs).ParseFS(templateFS, "templates/eink.html", "templates/board.html")
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,12 @@ func (s *Server) Handler() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	einkPuzzle, err := template.New("eink-puzzle.html").Funcs(funcs).ParseFS(templateFS, "templates/eink-puzzle.html", "templates/board.html")
+	if err != nil {
+		return nil, err
+	}
 	s.pages["print"] = printPage
+	s.pages["eink-puzzle"] = einkPuzzle
 	s.loginByIP = &auth.Window{Limit: 20, Span: 15 * time.Minute}
 	s.loginByUser = &auth.Window{Limit: 8, Span: 15 * time.Minute}
 
@@ -164,6 +169,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("GET /puzzles/{date}/print", s.signedIn(s.printPuzzles))
 	route("GET /puzzles/{date}/{kind}", s.signedIn(s.puzzlePage))
 	route("POST /puzzles/{date}/{kind}", s.signedIn(s.playPuzzle))
+	route("GET /puzzles/{date}/{kind}/eink", s.signedIn(s.einkLogicPage))
+	route("GET /puzzles/{date}/{kind}/{picture}", s.signedIn(s.logicPicture))
 	route("POST /settings/puzzles", s.signedIn(s.adminOnly(s.savePuzzleSettings)))
 	route("GET /eink/{$}", s.signedIn(s.einkPage))
 	route("GET /editions/{date}/eink", s.signedIn(s.einkPage))
@@ -175,6 +182,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	route("GET /r/{token}/img/{id}", s.readerLinked(s.articleImageBW))
 	route("GET /r/{token}/pictures/{kind}", s.readerLinked(s.servePicture))
 	route("POST /r/{token}/puzzles/{date}/{kind}", s.readerLinked(s.playPuzzle))
+	route("GET /r/{token}/puzzles/{date}/{kind}/eink", s.readerLinked(s.einkLogicPage))
+	route("GET /r/{token}/puzzles/{date}/{kind}/{picture}", s.readerLinked(s.logicPicture))
 	route("POST /articles/{id}/rate", s.signedIn(s.rate))
 	route("POST /articles/{id}/hide-sender", s.signedIn(s.hideSender))
 	route("POST /settings/google/mail", s.signedIn(s.saveMailNote))

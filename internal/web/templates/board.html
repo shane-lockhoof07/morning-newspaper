@@ -1,0 +1,13 @@
+{{/* A sudoku's or towers' board as a plain table, to fill in or, for an
+   example, to look at. The e-reader page uses it too, so it needs no script. */}}
+{{define "sk-cell"}}<td class="{{if .Top}}rt {{end}}{{if .Left}}rl {{end}}{{if .Wrong}}wrong {{end}}{{if .Mark}}mark{{end}}" data-region="{{.Region}}">{{with .Cage}}<i class="{{.}}"></i>{{end}}{{if .Sum}}<span class="sum">{{.Sum}}</span>{{end}}{{with .Right}}<i class="dot right {{.}}"></i>{{end}}{{with .Below}}<i class="dot below {{.}}"></i>{{end}}{{end}}
+
+{{define "sk-clues"}}{{if .}}<tr><th></th>{{range .}}<th>{{.}}</th>{{end}}<th></th></tr>{{end}}{{end}}
+
+{{define "board"}}<table class="sk{{if .Above}} clued{{end}} wide{{.Wide}}" aria-label="Grid" data-size="{{.Wide}}">{{template "sk-clues" .Above}}{{range $r, $row := .Rows}}
+<tr>{{with $.Before}}<th>{{index . $r}}</th>{{end}}{{range $row}}{{template "sk-cell" .}}{{if .Given}}<b>{{.Digit}}</b>{{else}}<input name="c{{.Index}}" value="{{.Digit}}" maxlength="1" size="1" inputmode="numeric" autocomplete="off" aria-label="Row {{.Row}}, column {{.Col}}{{with .Sum}}, cage of {{.}}{{end}}{{with .Right}}, {{.}} dot on the right{{end}}{{with .Below}}, {{.}} dot below{{end}}"><span class="notes">{{.Notes}}</span>{{end}}</td>{{end}}{{with $.After}}<th>{{index . $r}}</th>{{end}}</tr>{{end}}
+{{template "sk-clues" .Under}}</table>{{end}}
+
+{{define "sample"}}<table class="sk sample{{if .Above}} clued{{end}}" aria-label="Example">{{template "sk-clues" .Above}}{{range $r, $row := .Rows}}
+<tr>{{with $.Before}}<th>{{index . $r}}</th>{{end}}{{range $row}}{{template "sk-cell" .}}<b>{{.Digit}}</b></td>{{end}}{{with $.After}}<th>{{index . $r}}</th>{{end}}</tr>{{end}}
+{{template "sk-clues" .Under}}</table>{{end}}

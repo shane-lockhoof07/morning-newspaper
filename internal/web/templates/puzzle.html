@@ -2,7 +2,7 @@
 {{$b := .Base}}{{$p := .Data}}
 <h1 class="puzzle-title">{{$p.Name}} <span class="hint">{{$p.DateLabel}} · {{$p.Level}}</span></h1>
 {{if $p.Link}}<p class="puzzle-credit">{{with $p.Title}}<cite>{{.}}</cite>, by{{else}}By{{end}} {{or $p.Author "a Crosshare constructor"}}</p>{{end}}
-{{with $p.Other}}<p class="puzzle-other"><a href="{{$b}}/puzzles/{{.Date}}/{{.Kind}}">{{if eq .Kind "mini"}}‹ {{.Name}}{{else}}{{.Name}} ›{{end}}</a> <span class="hint">same day · {{.Level}}{{with .State}} · {{.}}{{end}}</span></p>{{end}}
+{{with $p.Others}}<p class="puzzle-other">Same day: {{range $i, $o := .}}{{if $i}} · {{end}}<a href="{{$b}}/puzzles/{{$o.Date}}/{{$o.Kind}}">{{$o.Name}}{{if $o.Sized}}, {{$o.Level}}{{end}}</a>{{with $o.State}} <span class="hint">{{.}}</span>{{end}}{{end}}</p>{{end}}
 <p class="msg notice{{if not $p.Solved}} hidden{{end}}" id="solved" role="status">{{if $p.Revealed}}Finished, with some letters shown.{{else}}<strong>Solved!</strong> Every letter is right.{{end}}</p>
 {{if and $p.Checked (not $p.Solved)}}<p class="msg {{if $p.Wrong}}error{{else}}notice{{end}}" role="status">{{if $p.Wrong}}{{$p.Wrong}} wrong letter{{if ne $p.Wrong 1}}s{{end}}{{with $p.CheckedWord}} in {{.}}{{end}}, marked below.{{else if and $p.CheckedWord $p.WordFull}}{{$p.CheckedWord}} is right.{{else if $p.CheckedWord}}Nothing wrong in {{$p.CheckedWord}} so far.{{else}}Everything so far is right.{{end}}</p>
 {{else if and $p.Full (not $p.Solved)}}<p class="msg notice" role="status">Every square is filled, but something isn't right yet.</p>{{end}}
@@ -35,5 +35,6 @@
 {{if $p.Link}}<p class="writers">Published free on <a href="{{$p.Link}}" rel="noopener">Crosshare</a>, where you can thank the
   constructor or solve it there. <a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>
 {{else}}<p class="writers">Clues by {{$p.Model}}. They're checked, but an odd one can slip through. <a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>{{end}}
+<script src="{{asset $b "puzzle-save.js"}}" defer></script>
 <script src="{{asset $b "puzzle.js"}}" defer></script>
 {{end}}

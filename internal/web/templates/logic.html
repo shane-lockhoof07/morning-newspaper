@@ -1,0 +1,37 @@
+{{define "content"}}
+{{$b := .Base}}{{$p := .Data}}
+<h1 class="puzzle-title">{{$p.Name}} <span class="hint">{{$p.DateLabel}} · {{$p.LevelLabel}}</span></h1>
+{{with $p.Others}}<p class="puzzle-other">Same day: {{range $i, $o := .}}{{if $i}} · {{end}}<a href="{{$b}}/puzzles/{{$o.Date}}/{{$o.Kind}}">{{$o.Name}}{{if $o.Sized}}, {{$o.Level}}{{end}}</a>{{with $o.State}} <span class="hint">{{.}}</span>{{end}}{{end}}</p>{{end}}
+<p class="msg notice{{if not $p.Solved}} hidden{{end}}" id="solved" role="status">{{if $p.Revealed}}Finished, with some of it shown.{{else}}<strong>Solved!</strong> {{if $p.Board}}Every number is right.{{else}}Well done.{{end}}{{end}}</p>
+{{with $p.Verdict}}<p class="msg {{if $p.Wrong}}error{{else}}notice{{end}}" role="status">{{.}}</p>{{end}}
+<form method="post" action="{{$b}}/puzzles/{{$p.Date}}/{{$p.Slot}}" class="puzzle logic {{$p.Type}}" id="logic" autocomplete="off"{{with $p.At}} data-at="{{.}}"{{end}}>
+  <button name="do" value="save" class="hidden" tabindex="-1" aria-hidden="true">Save</button>
+  {{if $p.Board}}<input type="hidden" name="at" value="">
+  <input type="hidden" name="notes" value="{{$p.Notes}}">
+  {{template "board" $p.Board}}
+  {{else}}<input type="hidden" name="state" value="{{$p.State}}">
+  <div class="scene-board{{if $p.Tangle}} tangle{{end}}">{{$p.ScreenSVG}}</div>
+  <noscript><p class="hint">Without scripts, {{if $p.Tangle}}this one can't be played.{{else}}you can <a href="{{$b}}/puzzles/{{$p.Date}}/{{$p.Slot}}/eink">play it on its e-reader page</a>.{{end}}</p></noscript>{{end}}
+  <p class="hint play">{{$p.Play}}{{if $p.Drags}}<span class="with-mouse"> You can also drag over several.</span>{{end}}</p>
+  <div class="puzzle-buttons">
+    <button name="do" value="save" id="save"{{if not $p.Board}} class="hidden"{{end}}>Save</button>
+    {{if $p.Board}}<button type="button" id="notes" class="secondary needs-script hidden" aria-pressed="false">Notes</button>{{end}}
+    {{if not $p.Board}}<button type="button" id="undo" class="secondary needs-script hidden" disabled>Undo</button>{{end}}
+    <button name="do" value="check" class="secondary">Check</button>
+    {{if $p.Board}}<button name="do" value="number" class="secondary needs-script hidden">Show this number</button>{{end}}
+  </div>
+  <section class="rules">
+    <h2>How to solve it</h2>
+    <ul>{{range $p.Rules}}<li>{{.}}</li>{{end}}</ul>
+    <details><summary>Show an example</summary>
+      <div class="example">{{if $p.Sample}}{{template "sample" $p.Sample}}{{else}}<div class="scene-sample">{{$p.SampleSVG}}</div>{{end}}<div>{{range $p.Example.Text}}<p>{{.}}</p>{{end}}</div></div>
+    </details>
+  </section>
+  <details class="puzzle-more"><summary>Give up or start again</summary>
+    <button name="do" value="reveal" class="link">Show the whole solution</button> ·
+    <button name="do" value="clear" class="link danger">{{if $p.Tangle}}Put the dots back{{else}}Clear the grid{{end}}</button></details>
+</form>
+<p class="writers">{{if $p.Link}}Made with <a href="{{$p.Link}}" rel="noopener">{{$p.Credit}}</a>. {{end}}<a href="{{$b}}/puzzles/">All puzzles</a> · <a href="{{$b}}/puzzles/{{$p.Date}}/print">Print the day's puzzles</a></p>
+<script src="{{asset $b "puzzle-save.js"}}" defer></script>
+<script src="{{asset $b $p.Script}}" defer></script>
+{{end}}

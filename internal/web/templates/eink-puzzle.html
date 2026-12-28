@@ -1,0 +1,36 @@
+{{/* One logic puzzle for an old e-reader: the board is a picture that sends
+   where it was tapped, so nothing here needs a script. */}}
+{{define "eink-puzzle"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.P.Name}} · The Morning Edition</title>
+<link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
+<link rel="stylesheet" href="{{asset .Base "eink.css"}}">
+</head>
+<body>
+{{$p := .P}}<div class="xw-puzzle logic-page">
+<p class="by"><a href="{{.Back}}">‹ Back to the paper</a></p>
+<h2 id="board">{{$p.Name}} <span class="by">{{$p.LevelLabel}}</span></h2>
+{{if $p.Solved}}<p><strong>{{if $p.Revealed}}Finished, with some of it shown.{{else}}Solved! Well done.{{end}}</strong></p>
+{{else}}{{with $p.Verdict}}<p><strong>{{.}}</strong></p>{{end}}{{end}}
+<form method="post" action="{{.Action}}" autocomplete="off">
+{{if .SignedIn}}<input type="hidden" name="from" value="eink">{{end}}
+{{if $p.Board}}{{template "board" $p.Board}}
+<p class="xw-buttons"><button name="do" value="save">Save</button> <button name="do" value="check">Check</button></p>
+{{else}}<p class="tap"><input type="image" name="tap" src="{{.Pictures}}board.png?{{.Query}}" width="{{.Width}}" height="{{.Height}}" alt="The board: tap it to play"></p>
+<p>{{$p.Play}}</p>
+<p class="xw-buttons"><button name="do" value="check">Check</button></p>{{end}}
+<h3>How to solve it</h3>
+<ul class="clues">{{range $p.Rules}}<li>{{.}}</li>{{end}}</ul>
+<h3>Example</h3>
+{{if $p.Sample}}{{template "sample" $p.Sample}}{{else}}<p class="tap"><img src="{{.Pictures}}example.png" width="{{.SampleWidth}}" alt="A small solved puzzle"></p>{{end}}
+<ul class="clues">{{range $p.Example.Text}}<li>{{.}}</li>{{end}}</ul>
+<p class="by"><button name="do" value="clear" class="link">Start again</button> · <button name="do" value="reveal" class="link">Show the solution</button></p>
+</form>
+</div>
+</body>
+</html>
+{{end}}

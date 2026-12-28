@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crosswords, {{.Date}} · The Morning Edition</title>
+<title>Puzzles, {{.Date}} · The Morning Edition</title>
 <link rel="icon" type="image/svg+xml" href="{{.Base}}/static/favicon.svg">
 <link rel="stylesheet" href="{{asset .Base "print.css"}}">
 </head>
 <body>
 <div class="toolbar">
   <button id="print" class="hidden">Print</button>
-  <span>Fits on one sheet of Letter paper; very long clues carry onto the back.</span>
+  <span>{{if or .Daily .Mini}}The crosswords fit on one sheet of Letter paper; very long clues carry onto the back. {{end}}{{if .Sudoku}}The logic puzzles take three more sheets.{{end}}</span>
   <a href="{{.Base}}/puzzles/">Back to the puzzles</a>
 </div>
-<div class="sheet{{if .Dense}} dense{{end}}">
+{{if or .Daily .Mini}}<div class="sheet{{if .Dense}} dense{{end}}">
 <header><span class="name">The Morning Edition</span> <span class="date">Crosswords · {{.Date}}</span></header>
 <div class="top">
   {{with .Daily}}<div class="main-grid">{{.Grid}}</div>{{end}}
@@ -31,7 +31,32 @@
   <div class="columns">{{template "clues" .}}</div>
 </div>
 {{end}}
+</div>{{end}}
+{{$date := .Date}}{{range .Sudoku}}<div class="sheet logic">
+<header><span class="name">The Morning Edition</span> <span class="date">{{.Name}} · {{$date}}</span></header>
+<h2>{{.Name}} <span class="level">{{.LevelLabel}}</span></h2>
+<div class="logic-grid">{{.PaperSVG}}</div>
+{{template "how" .}}
+{{if .Link}}<p class="credit">Made with {{.Credit}}: {{.Link}}</p>{{end}}
 </div>
+{{end}}
+{{with .Constants}}<div class="sheet logic constants">
+<header><span class="name">The Morning Edition</span> <span class="date">Logic puzzles · {{$date}}</span></header>
+{{range .}}<section>
+  <div class="logic-grid">{{.PaperSVG}}</div>
+  <div class="beside"><h2>{{.Name}} <span class="level">{{.LevelLabel}}</span></h2>{{template "how" .}}</div>
+</section>{{end}}
+{{with index . 0}}<p class="credit">Made with {{.Credit}}: {{.Link}}</p>{{end}}
+</div>
+{{end}}
+{{with .Sizes}}<div class="sheet logic sizes">
+{{with index . 0}}<header><span class="name">The Morning Edition</span> <span class="date">{{.Name}} · {{$date}}</span></header>
+<h2>{{.Name}}</h2>{{end}}
+<div class="three">{{range .}}<div class="{{.LevelLabel}}"><h3>{{.LevelLabel}}</h3>{{.PaperSVG}}</div>{{end}}
+{{with index . 0}}{{template "how" .}}{{end}}</div>
+{{with index . 0}}<p class="credit">Made with {{.Credit}}: {{.Link}}</p>{{end}}
+</div>
+{{end}}
 <script src="{{asset .Base "print.js"}}" defer></script>
 </body>
 </html>
@@ -45,3 +70,8 @@
 {{end}}
 
 {{define "credit"}}{{if .Link}}<p class="credit">{{with .Title}}<cite>{{.}}</cite> by{{else}}By{{end}} {{or .Author "a Crosshare constructor"}}, from crosshare.org</p>{{else}}<p class="credit">Clues by {{.Model}}</p>{{end}}{{end}}
+
+{{define "how"}}<div class="how">
+  <div><h3>How to solve it</h3><ul>{{range .Rules}}<li>{{.}}</li>{{end}}{{with .OnPaper}}<li>{{.}}</li>{{end}}</ul></div>
+  <div><h3>Example</h3><div class="sample">{{.SampleSVG}}</div>{{range .Example.Text}}<p>{{.}}</p>{{end}}</div>
+</div>{{end}}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ai-newspaper/internal/ai"
+	"ai-newspaper/internal/logic"
 	"ai-newspaper/internal/modelhub"
 	"ai-newspaper/internal/store"
 )
@@ -56,7 +57,7 @@ type Maker struct {
 	ollama *ai.Ollama // to release after a night's run
 }
 
-// Make makes the mini and the daily for a date, those it doesn't have yet. One
+// Make makes a date's logic puzzles and crosswords, those it doesn't have yet. One
 // failing doesn't stop the other.
 func (m *Maker) Make(ctx context.Context, date time.Time) error {
 	set, err := m.Store.PuzzleSettings(ctx)
@@ -66,6 +67,12 @@ func (m *Maker) Make(ctx context.Context, date time.Time) error {
 	if !set.Enabled {
 		return ErrOff
 	}
+	// The logic puzzles first: they're only picked from the stock.
+	return errors.Join(logic.Make(ctx, m.Store, date), m.crosswords(ctx, set, date))
+}
+
+// crosswords makes the mini and the daily, those the date doesn't have yet.
+func (m *Maker) crosswords(ctx context.Context, set store.PuzzleSettings, date time.Time) error {
 	from := set.From()
 	if m.Crosshare == nil && from == "crosshare-only" {
 		return errors.New("puzzles: no way to reach Crosshare")

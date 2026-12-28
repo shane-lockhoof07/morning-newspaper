@@ -7,13 +7,15 @@ import (
 	"strings"
 	"time"
 
+	"ai-newspaper/internal/logic"
 	"ai-newspaper/internal/puzzle"
 )
 
-// The day's two crosswords on one printed sheet: the daily's grid with the
+// The day's puzzles on paper. The two crosswords share a sheet: the daily's grid with the
 // mini beside it, and all the clues below in narrow columns. Long clues
 // carry onto the back. The grids are drawn in SVG, so their black squares
-// print even when the browser leaves out background colours.
+// print even when the browser leaves out background colours. Each logic
+// puzzle has its rules and an example with it.
 
 // denseClues is how many characters of clues (both puzzles) still fit on
 // the sheet in the usual type. Typical days have about 2,700.
@@ -66,7 +68,12 @@ func (s *Server) printPuzzles(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if len(ps) == 0 {
+	logics, err := s.Store.LogicFor(ctx, userFrom(ctx).ID, date, puzzlesADay)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(ps)+len(logics) == 0 {
 		http.NotFound(w, r)
 		return
 	}
@@ -93,6 +100,30 @@ func (s *Server) printPuzzles(w http.ResponseWriter, r *http.Request) {
 		}
 		data[key] = printPuzzle{v, gridSVG(v)}
 	}
+	// The sudoku has a sheet, the other three constants share one, and so do
+	// the three sizes of the day's own puzzle.
+	var sudoku, constants, sizes []*logicView
+	for i := range logics {
+		p := &logics[i]
+		if p.Type == logic.Untangle { // not for paper: another kind comes along for it
+			continue
+		}
+		p.Filled, p.Notes = "", ""
+		v, err := newLogicView(p, false)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		switch {
+		case p.Slot == logic.SudokuSlot:
+			sudoku = append(sudoku, v)
+		case logic.Rotating(p.Slot):
+			sizes = append(sizes, v)
+		default:
+			constants = append(constants, v)
+		}
+	}
+	data["Sudoku"], data["Constants"], data["Sizes"] = sudoku, constants, sizes
 	w.Header().Set("Content-Security-Policy", printCSP)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.pages["print"].ExecuteTemplate(w, "print", data); err != nil {

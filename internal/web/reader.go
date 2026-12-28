@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ai-newspaper/internal/epub"
+	"ai-newspaper/internal/logic"
 	"ai-newspaper/internal/store"
 )
 
@@ -311,7 +312,7 @@ func (s *Server) einkPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.pages["eink"].ExecuteTemplate(w, "eink", map[string]any{"Base": s.Base, "Date": d.Format("Monday, January 2, 2006"),
 		"EpubURL": epubURL, "FullURL": fullURL, "Masthead": pics["masthead"], "Cover": pics["cover"], "Chapters": chs,
-		"Puzzles": s.einkPuzzles(r, e.Date), "PuzzleURL": prefix + "/puzzles/", "Edition": edition, "StoriesAt": storiesAt}); err != nil {
+		"Puzzles": s.einkPuzzles(r, e.Date), "Logic": s.einkLogic(r, e.Date), "PuzzleURL": prefix + "/puzzles/", "Edition": edition, "StoriesAt": storiesAt}); err != nil {
 		s.Log.Error("render eink", "err", err)
 	}
 }
@@ -333,6 +334,32 @@ func (s *Server) einkPuzzles(r *http.Request, date string) []*puzzleView {
 		v, err := s.newPuzzleView(&ps[i], r.URL.Query().Get("check") == ps[i].Kind)
 		if err != nil {
 			s.Log.Error("puzzle view", "puzzle", ps[i].ID, "err", err)
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// einkLogic are the day's logic puzzles, in the same way.
+func (s *Server) einkLogic(r *http.Request, date string) []*logicView {
+	ctx := r.Context()
+	if set, err := s.Store.PuzzleSettings(ctx); err != nil || !set.Enabled {
+		return nil
+	}
+	ps, err := s.Store.LogicFor(ctx, userFrom(ctx).ID, date, puzzlesADay)
+	if err != nil {
+		s.Log.Error("load logic puzzles", "err", err)
+		return nil
+	}
+	var out []*logicView
+	for i := range ps {
+		if ps[i].Type == logic.Untangle { // needs dragging: another kind comes along for it
+			continue
+		}
+		v, err := newLogicView(&ps[i], r.URL.Query().Get("check") == ps[i].Slot)
+		if err != nil {
+			s.Log.Error("logic puzzle view", "puzzle", ps[i].ID, "err", err)
 			continue
 		}
 		out = append(out, v)
