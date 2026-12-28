@@ -33,7 +33,8 @@ type Own struct {
 }
 
 // ReadOwn reads a file of sudoku, a JSON object for each (gzipped if its name
-// ends in .gz), and checks them all: one that is wrong refuses the file.
+// ends in .gz), and checks them all: one that is wrong refuses the file. It
+// doesn't check that a puzzle has no other solution.
 func ReadOwn(path string) ([]Own, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -61,7 +62,7 @@ func ReadOwn(path string) ([]Own, error) {
 		case o.Credit == "" || !strings.HasPrefix(o.Link, "https://"):
 			err = errors.New("it needs a credit, and a link that starts with https://")
 		default:
-			err = o.Check()
+			err = o.QuickCheck()
 		}
 		if err != nil {
 			return nil, fmt.Errorf("puzzle %d: %w", i+1, err)

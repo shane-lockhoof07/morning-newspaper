@@ -59,6 +59,34 @@ func (s *Sudoku) Region(cell int) int {
 // Check says what is wrong with a puzzle, if anything: it has to be well
 // formed, with exactly one solution, the one it names.
 func (s *Sudoku) Check() error {
+	if err := s.wellFormed(); err != nil {
+		return err
+	}
+	found, _, err := Solve(s)
+	if err != nil {
+		return err
+	}
+	if found != s.Solution {
+		return errors.New("the solution isn't the puzzle's")
+	}
+	return nil
+}
+
+// QuickCheck is Check without looking for other solutions, which can take a
+// second for a hard killer: the named one has to follow all the rules.
+func (s *Sudoku) QuickCheck() error {
+	if err := s.wellFormed(); err != nil {
+		return err
+	}
+	filled := *s
+	filled.Givens = s.Solution
+	if _, _, err := Solve(&filled); err != nil {
+		return errors.New("the solution breaks the rules")
+	}
+	return nil
+}
+
+func (s *Sudoku) wellFormed() error {
 	if len(s.Givens) != cells || len(s.Solution) != cells || strings.Trim(s.Givens, ".123456789") != "" || strings.Trim(s.Solution, "123456789") != "" {
 		return errors.New("the grid isn't 81 digits")
 	}
@@ -98,13 +126,6 @@ func (s *Sudoku) Check() error {
 		if d.A < 0 || d.B >= cells || d.B != d.A+side && (d.B != d.A+1 || d.B%side == 0) {
 			return errors.New("a dot isn't between two neighbours")
 		}
-	}
-	found, _, err := Solve(s)
-	if err != nil {
-		return err
-	}
-	if found != s.Solution {
-		return errors.New("the solution isn't the puzzle's")
 	}
 	return nil
 }

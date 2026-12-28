@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -440,7 +441,18 @@ func TestOwnSudoku(t *testing.T) {
 		"another link":  func(o *Own) { o.Link = "javascript:alert(1)" },
 		"another level": func(o *Own) { o.Level = 8 },
 		"another type":  func(o *Own) { o.Sudoku = &Sudoku{Type: "../x", Givens: o.Givens, Solution: o.Solution} },
-		"no cages":      func(o *Own) { o.Sudoku = &Sudoku{Type: Killer, Givens: o.Givens, Solution: o.Solution} },
+		"a wrong cage": func(o *Own) {
+			s := *o.Sudoku
+			s.Cages = slices.Clone(s.Cages)
+			s.Cages[0].Sum++
+			o.Sudoku = &s
+		},
+		"a wrong solution": func(o *Own) {
+			s := *o.Sudoku
+			s.Solution = s.Solution[1:] + s.Solution[:1]
+			o.Sudoku = &s
+		},
+		"no cages": func(o *Own) { o.Sudoku = &Sudoku{Type: Killer, Givens: o.Givens, Solution: o.Solution} },
 	} {
 		bad := row
 		spoil(&bad)

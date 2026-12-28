@@ -189,7 +189,9 @@ To print sudoku of your own first, put them in a file, a JSON object on each lin
 `PAPER_SUDOKU_FILE` to its path (`.jsonl` or `.jsonl.gz`). Each has a `type` (`classic`, `killer`,
 `kropki` or `jigsaw`), a `level` from 1 (Monday) to 7 (Sunday), `givens` and `solution` (81
 characters, `.` for an empty square), a jigsaw's `regions` or a killer's `cages`, and the `credit`
-and `link` shown with it. They're checked at the start; ask first before using someone else's puzzles.
+and `link` shown with it. The paper checks at the
+start that every solution follows the rules, but not that it's the only one. Ask first before using
+someone else's puzzles.
 
 The crosswords come from [Crosshare](https://crosshare.org/), a free site where people publish
 crosswords. Crosshare rates each puzzle by how its solvers did, and the paper picks one from the
