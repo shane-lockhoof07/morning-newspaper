@@ -65,35 +65,57 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 // CreateUser adds a user with default preferences. The first user created on
 // an empty server is always an admin.
 func (s *Store) CreateUser(ctx context.Context, username, displayName, password string, admin bool) (string, error) {
+	a, err := newAccount(ctx, username, displayName, password)
+	if err != nil {
+		return "", err
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
-	id, err := s.createUser(ctx, tx, username, displayName, password, admin)
+	id, err := s.createUser(ctx, tx, a, admin)
 	if err != nil {
 		return "", err
 	}
 	return id, tx.Commit()
 }
 
-// createUser is CreateUser inside the caller's transaction.
-func (s *Store) createUser(ctx context.Context, tx *sql.Tx, username, displayName, password string, admin bool) (string, error) {
+// account is a user to be added, checked and with the password hashed.
+type account struct{ username, displayName, hash string }
+
+// newAccount checks what a new user chose and hashes the password. Do it
+// before a transaction: it may wait its turn, and nobody can write meanwhile.
+func newAccount(ctx context.Context, username, displayName, password string) (*account, error) {
 	username = strings.TrimSpace(username)
 	displayName = strings.TrimSpace(displayName)
 	if username == "" || len(username) > 64 || strings.ContainsAny(username, " \t\r\n") {
-		return "", invalid("username must be 1 to 64 characters with no spaces")
+		return nil, invalid("username must be 1 to 64 characters with no spaces")
 	}
 	if displayName == "" {
 		displayName = username
 	}
 	if len(displayName) > 100 {
-		return "", invalid("display name must be at most 100 characters")
+		return nil, invalid("display name must be at most 100 characters")
 	}
-	hash, err := auth.Hash(password)
+	hash, err := hashPassword(ctx, password)
 	if err != nil {
+		return nil, err
+	}
+	return &account{username, displayName, hash}, nil
+}
+
+// hashPassword is auth.Hash with a weak password as the user's to fix.
+func hashPassword(ctx context.Context, password string) (string, error) {
+	hash, err := auth.Hash(ctx, password)
+	if errors.Is(err, auth.ErrWeakPassword) {
 		return "", invalid("%v", err)
 	}
+	return hash, err
+}
+
+// createUser is the part of CreateUser inside a transaction.
+func (s *Store) createUser(ctx context.Context, tx *sql.Tx, a *account, admin bool) (string, error) {
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
 		return "", err
@@ -104,7 +126,7 @@ func (s *Store) createUser(ctx context.Context, tx *sql.Tx, username, displayNam
 	id := newID()
 	now := s.now()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, id, username, displayName, hash, b2i(admin), now); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?)`, id, a.username, a.displayName, a.hash, b2i(admin), now); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return "", invalid("that username is taken")
 		}
@@ -117,7 +139,8 @@ func (s *Store) createUser(ctx context.Context, tx *sql.Tx, username, displayNam
 }
 
 // Authenticate checks a username and password. Unknown users cost the same
-// time as a wrong password.
+// time as a wrong password. The error is auth.ErrBusy when too many others
+// are being checked.
 func (s *Store) Authenticate(ctx context.Context, username, password string) (string, bool, error) {
 	var id, hash string
 	err := s.DB.QueryRowContext(ctx, `SELECT id, password_hash FROM users WHERE username = ? AND is_active = 1`,
@@ -125,8 +148,9 @@ func (s *Store) Authenticate(ctx context.Context, username, password string) (st
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err
 	}
-	if !auth.Verify(hash, password) {
-		return "", false, nil
+	ok, err := auth.Verify(ctx, hash, password)
+	if err != nil || !ok {
+		return "", false, err
 	}
 	return id, true, nil
 }
@@ -167,12 +191,14 @@ func (s *Store) ChangePassword(ctx context.Context, userID, current, next string
 	if err := s.DB.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&hash); err != nil {
 		return err
 	}
-	if !auth.Verify(hash, current) {
+	if ok, err := auth.Verify(ctx, hash, current); err != nil {
+		return err
+	} else if !ok {
 		return invalid("the current password is wrong")
 	}
-	nh, err := auth.Hash(next)
+	nh, err := hashPassword(ctx, next)
 	if err != nil {
-		return invalid("%v", err)
+		return err
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, nh, userID)
 	return err

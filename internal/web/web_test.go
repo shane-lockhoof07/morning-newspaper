@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"ai-newspaper/internal/crypto"
 	"ai-newspaper/internal/db"
 	"ai-newspaper/internal/edition"
+	"ai-newspaper/internal/gate"
 	"ai-newspaper/internal/store"
 )
 
@@ -166,6 +169,81 @@ func TestLoginWrongPasswordAndRateLimit(t *testing.T) {
 	}
 	if code, _, _ := e.post(c, "/paper/login", url.Values{"username": {"alice"}, "password": {pw}}); code != http.StatusTooManyRequests {
 		t.Fatalf("after 8 failures: %d", code)
+	}
+}
+
+// With password checks at their limit, everything that needs one says so at
+// once and changes nothing, and the attempt isn't held against the reader.
+func TestPasswordChecksSayWhenBusy(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.st.CreateUser(ctx, "alice", "", pw, true)
+	admin := e.login("alice")
+	invite, err := e.st.CreateInvite(ctx, mustID(t, e, "alice"), "Bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := auth.Hashing
+	t.Cleanup(func() { auth.Hashing = old })
+	auth.Hashing = gate.New(1, time.Millisecond)
+	leave, err := auth.Hashing.Enter(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newPw := "another good password"
+	for i := range 10 { // more than the limit for wrong passwords
+		for _, name := range []string{"alice", "nobody"} {
+			code, body, h := e.post(e.client(), "/paper/login", url.Values{"username": {name}, "password": {pw}})
+			if code != http.StatusServiceUnavailable || h.Get("Retry-After") == "" || !strings.Contains(body, "busy") {
+				t.Fatalf("sign-in %d as %s: %d", i, name, code)
+			}
+		}
+	}
+	for path, form := range map[string]url.Values{
+		"/paper/join/" + invite:            {"username": {"bob"}, "password": {newPw}, "password2": {newPw}},
+		"/paper/settings/users/add":        {"username": {"carol"}, "password": {newPw}},
+		"/paper/settings/account/password": {"current_password": {pw}, "new_password": {newPw}, "new_password2": {newPw}},
+	} {
+		if code, body, _ := e.post(admin, path, form); code != http.StatusServiceUnavailable || !strings.Contains(body, "busy") {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+	leave()
+	auth.Hashing = old
+	if n, _ := e.st.CountUsers(ctx); n != 1 {
+		t.Errorf("%d users", n)
+	}
+	e.login("alice")
+	if code, _, _ := e.post(e.client(), "/paper/join/"+invite, url.Values{"username": {"bob"}, "password": {newPw}, "password2": {newPw}}); code != http.StatusSeeOther {
+		t.Errorf("the invitation was used up: %d", code)
+	}
+}
+
+// Attempts made together count like attempts made one by one.
+func TestLoginLimitCountsAttemptsMadeTogether(t *testing.T) {
+	e := newEnv(t)
+	e.st.CreateUser(context.Background(), "alice", "", pw, false)
+	var wg sync.WaitGroup
+	var checked, refused atomic.Int32
+	for range 16 {
+		wg.Go(func() {
+			resp, err := http.PostForm(e.ts.URL+"/paper/login", url.Values{"username": {"alice"}, "password": {"nope-nope-nope"}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusUnauthorized:
+				checked.Add(1)
+			case http.StatusTooManyRequests:
+				refused.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if checked.Load() != 8 || refused.Load() != 8 {
+		t.Fatalf("%d checked and %d refused, want 8 and 8", checked.Load(), refused.Load())
 	}
 }
 

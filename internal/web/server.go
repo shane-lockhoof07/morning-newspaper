@@ -367,7 +367,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, "Something went wrong. It has been logged.", http.StatusInternalServerError)
 }
 
-// userError reports whether err is the user's to fix, and its message.
+// userError reports whether err is one to explain to the user (theirs to fix,
+// or the server is busy), and its message.
 func userError(err error) (string, bool) {
 	if errors.Is(err, store.ErrInvalid) {
 		return strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "), true
@@ -375,7 +376,19 @@ func userError(err error) (string, bool) {
 	if errors.Is(err, store.ErrNotFound) {
 		return "That item no longer exists.", true
 	}
+	if errors.Is(err, auth.ErrBusy) {
+		return "The server is busy with other sign-ins. Wait a few seconds and try again.", true
+	}
 	return "", false
+}
+
+// errorStatus is the HTTP status for an error userError explains.
+func errorStatus(w http.ResponseWriter, err error) int {
+	if errors.Is(err, auth.ErrBusy) {
+		w.Header().Set("Retry-After", "5")
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusBadRequest
 }
 
 // num formats a number from stored JSON (float64) without decimals; other

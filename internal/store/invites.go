@@ -126,6 +126,13 @@ func (s *Store) inviteByToken(ctx context.Context, q queryRower, token string) (
 // uses up the invitation. It returns ErrNotFound if the invitation can't be
 // used, and ErrInvalid for a problem with what they chose.
 func (s *Store) AcceptInvite(ctx context.Context, token, username, displayName, password string) (string, error) {
+	if _, err := s.InviteByToken(ctx, token); err != nil {
+		return "", err
+	}
+	a, err := newAccount(ctx, username, displayName, password)
+	if err != nil {
+		return "", err
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -144,7 +151,7 @@ func (s *Store) AcceptInvite(ctx context.Context, token, username, displayName, 
 	if n, _ := res.RowsAffected(); n != 1 {
 		return "", ErrNotFound
 	}
-	id, err := s.createUser(ctx, tx, username, displayName, password, false)
+	id, err := s.createUser(ctx, tx, a, false)
 	if err != nil {
 		return "", err
 	}
