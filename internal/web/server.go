@@ -25,6 +25,7 @@ import (
 	"ai-newspaper/internal/auth"
 	"ai-newspaper/internal/collect"
 	"ai-newspaper/internal/edition"
+	"ai-newspaper/internal/gate"
 	"ai-newspaper/internal/google"
 	"ai-newspaper/internal/notify"
 	"ai-newspaper/internal/store"
@@ -81,6 +82,8 @@ type Server struct {
 	pages       map[string]*template.Template
 	loginByIP   *auth.Window
 	loginByUser *auth.Window
+	grayFetches *gate.Gate // pictures being fetched to be made grey
+	decoding    *gate.Gate // pictures being decoded
 }
 
 // WaitForJobs blocks until background AI jobs finish.
@@ -133,6 +136,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.pages["print"] = printPage
 	s.pages["eink-puzzle"] = einkPuzzle
 	s.loginByIP = &auth.Window{Limit: 20, Span: 15 * time.Minute}
+	s.grayFetches, s.decoding = gate.New(3, 20*time.Second), gate.New(1, 20*time.Second)
 	s.loginByUser = &auth.Window{Limit: 8, Span: 15 * time.Minute}
 
 	mux := http.NewServeMux()

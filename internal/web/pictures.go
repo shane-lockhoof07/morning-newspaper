@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"ai-newspaper/internal/gate"
 	"ai-newspaper/internal/store"
 )
 
@@ -48,8 +49,17 @@ func (s *Server) uploadPicture(w http.ResponseWriter, r *http.Request) {
 		s.renderSettings(w, r, "preferences", http.StatusBadRequest, "That file is too big. Use a picture under 12 MB.", nil)
 		return
 	}
-	out, err := grayJPEG(data, width, paperGrey)
-	if err != nil {
+	out, err := s.grayPicture(r.Context(), data, width, paperGrey)
+	switch {
+	case errors.Is(err, gate.ErrBusy):
+		w.Header().Set("Retry-After", "10")
+		s.renderSettings(w, r, "preferences", http.StatusServiceUnavailable, "The server is busy with other pictures. Try again in a moment.", nil)
+		return
+	case errors.Is(err, errTooBig):
+		s.renderSettings(w, r, "preferences", http.StatusBadRequest,
+			"That picture has too many pixels for the paper to work with. Save it smaller, such as 2000 pixels wide, and try again.", nil)
+		return
+	case err != nil:
 		s.renderSettings(w, r, "preferences", http.StatusBadRequest,
 			"The paper can't read that file. Use a JPEG, PNG or GIF picture.", nil)
 		return
