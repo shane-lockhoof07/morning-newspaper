@@ -72,14 +72,19 @@ func Hash(ctx context.Context, pw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return phc(salt, key), nil
+}
+
+func phc(salt, key []byte) string {
 	b64 := base64.RawStdEncoding
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime,
-		argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
+		argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key))
 }
 
 // dummyHash is verified against when the user doesn't exist (or has no
 // password), so a wrong username costs the same time as a wrong password.
-var dummyHash, _ = Hash(context.Background(), "timing-equaliser-not-a-real-password")
+// It is of no password: making a real one took 32 MB at every start.
+var dummyHash = phc(make([]byte, 16), make([]byte, argonKeyLen))
 
 // Verify reports whether pw matches the hash. An empty hash never matches,
 // but still costs a full verification. The error is ErrBusy.

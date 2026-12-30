@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +39,20 @@ func TestHashAndVerify(t *testing.T) {
 		if verify(bad, "x") {
 			t.Errorf("malformed hash verified: %q", bad)
 		}
+	}
+}
+
+// An unknown user's check costs what a real one does: the same settings, and
+// the same lengths of salt and key.
+func TestUnknownUsersCostTheSame(t *testing.T) {
+	h, err := Hash(context.Background(), "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, dummy := strings.Split(h, "$"), strings.Split(dummyHash, "$")
+	if len(dummy) != len(real) || dummy[1] != real[1] || dummy[2] != real[2] || dummy[3] != real[3] ||
+		len(dummy[4]) != len(real[4]) || len(dummy[5]) != len(real[5]) {
+		t.Fatalf("%s is not like %s", dummyHash, h)
 	}
 }
 
