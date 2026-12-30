@@ -38,6 +38,7 @@
 //	PAPER_UPDATER_TOKEN   this app's token for it
 //	PAPER_UPDATE_COMMAND  shown when an update has to be done by hand; {version} is
 //	                      filled in
+//	PAPER_SUDOKU_FILE     optional file of your own sudoku, used before the shipped ones
 //	BACKUP_TAG            names a snapshot made before an update ("pre-v1.2.0")
 package main
 
@@ -477,7 +478,16 @@ func nightlyOnce(log *slog.Logger) error {
 // puzzleMaker makes the night's crosswords: from Crosshare, through the same
 // guarded client as the news, or with the AI through model-hub.
 func puzzleMaker(st *store.Store, log *slog.Logger) *puzzle.Maker {
-	return &puzzle.Maker{Store: st, Hub: hub(log), Log: log,
+	var own []logic.Own
+	if path := os.Getenv("PAPER_SUDOKU_FILE"); path != "" {
+		var err error
+		if own, err = logic.ReadOwn(path); err != nil { // there are still the shipped ones
+			log.Warn("can't use PAPER_SUDOKU_FILE", "err", err)
+		} else {
+			log.Info("own sudoku", "puzzles", len(own))
+		}
+	}
+	return &puzzle.Maker{Store: st, Hub: hub(log), Log: log, Sudoku: own,
 		Crosshare: &puzzle.Crosshare{Client: collect.NewClient(time.Minute)}}
 }
 

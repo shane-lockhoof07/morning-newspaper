@@ -30,6 +30,7 @@
 <ul class="clues">{{range $p.Example.Text}}<li>{{.}}</li>{{end}}</ul>
 <p class="by"><button name="do" value="clear" class="link">Start again</button> · <button name="do" value="reveal" class="link">Show the solution</button></p>
 </form>
+{{with $p}}{{if .Link}}<p class="by">{{.CreditStart}} <a href="{{.Link}}">{{.Credit}}</a></p>{{end}}{{end}}
 </div>
 </body>
 </html>

@@ -165,7 +165,7 @@ func TestEreaderTapsAPicture(t *testing.T) {
 func TestSaturdaysPaper(t *testing.T) {
 	e, c, id := puzzleEnv(t)
 	ctx := context.Background()
-	if err := logic.Make(ctx, e.st, time.Date(2026, 12, 26, 2, 0, 0, 0, time.UTC)); err != nil {
+	if err := logic.Make(ctx, e.st, time.Date(2026, 12, 26, 2, 0, 0, 0, time.UTC), nil); err != nil {
 		t.Fatal(err)
 	}
 	other := "Tents"
@@ -324,5 +324,33 @@ func TestEreaderPlaysTheSudoku(t *testing.T) {
 	}
 	if _, page, _ := e.get(anon, link+"?check=sudoku"); !strings.Contains(page, "1 wrong number, struck") {
 		t.Error("the wrong number isn't marked")
+	}
+}
+
+// Checking keeps the notes, and showing a number clears it from the notes of
+// the squares it sees.
+func TestNotesAfterButtons(t *testing.T) {
+	e, c, _ := puzzleEnv(t)
+	s := saveSudoku(t, e, logic.Classic, "2026-12-21")
+	_, page, _ := e.get(c, sudokuPath)
+	if strings.Contains(page, `id="notes"`) || !strings.Contains(page, `name="notes"`) {
+		t.Error("a script can't find the notes field if something else is called notes")
+	}
+	at := strings.Index(s.Givens, ".")
+	same := at + 1 + strings.Index(s.Givens[at+1:], ".") // the next empty one
+	if same >= 9 {
+		t.Fatal("the test needs two empty squares in the first row")
+	}
+	list := make([]string, 81)
+	list[at], list[same], list[80] = "123456789", "123456789", "123456789"
+	notes := strings.Join(list, ",")
+	e.post(c, sudokuPath, url.Values{"do": {"check"}, "notes": {notes}})
+	if _, page, _ := e.get(c, sudokuPath+"?check=1"); !strings.Contains(page, `value="`+notes+`"`) {
+		t.Error("checking lost the notes")
+	}
+	e.post(c, sudokuPath, url.Values{"do": {"number"}, "notes": {notes}, "at": {strconv.Itoa(at)}})
+	list[same] = strings.Replace(list[same], s.Solution[at:at+1], "", 1)
+	if _, page, _ := e.get(c, sudokuPath); !strings.Contains(page, `value="`+strings.Join(list, ",")+`"`) {
+		t.Error("the number that was shown is still in the notes")
 	}
 }

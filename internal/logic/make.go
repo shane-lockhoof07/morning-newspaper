@@ -103,24 +103,25 @@ func Missing(ctx context.Context, st *store.Store, date time.Time) (int, error) 
 }
 
 // Make puts a date's logic puzzles in the paper, those it doesn't have yet.
-// One failing doesn't stop the others.
-func Make(ctx context.Context, st *store.Store, date time.Time) error {
-	return makeWith(ctx, st, date, rand.IntN)
+// One failing doesn't stop the others. The household's own sudoku, if any, go
+// before the shipped ones.
+func Make(ctx context.Context, st *store.Store, date time.Time, own []Own) error {
+	return makeWith(ctx, st, date, own, rand.IntN)
 }
 
 // MakeSame is Make for the demo: a date always gets the same puzzles.
 func MakeSame(ctx context.Context, st *store.Store, date time.Time) error {
-	return makeWith(ctx, st, date, func(int) int { return 0 })
+	return makeWith(ctx, st, date, nil, func(int) int { return 0 })
 }
 
-func makeWith(ctx context.Context, st *store.Store, date time.Time, choose func(int) int) error {
+func makeWith(ctx context.Context, st *store.Store, date time.Time, own []Own, choose func(int) int) error {
 	day := date.Format("2006-01-02")
 	var errs []error
 	for _, p := range plan(date) {
 		has, err := st.HasLogic(ctx, day, p.slot)
 		if err == nil && !has {
 			var out store.LogicPuzzle
-			if out, err = pick(ctx, st, p, choose); err == nil {
+			if out, err = pick(ctx, st, p, own, choose); err == nil {
 				out.Date = day
 				err = st.SaveLogic(ctx, out)
 			}
@@ -133,10 +134,22 @@ func makeWith(ctx context.Context, st *store.Store, date time.Time, choose func(
 }
 
 // pick chooses a puzzle that hasn't been printed yet, unless all have.
-func pick(ctx context.Context, st *store.Store, p planned, choose func(int) int) (store.LogicPuzzle, error) {
+func pick(ctx context.Context, st *store.Store, p planned, own []Own, choose func(int) int) (store.LogicPuzzle, error) {
 	out := store.LogicPuzzle{Slot: p.slot, Type: p.kind, Level: p.level}
 	used, err := st.UsedLogic(ctx, p.kind)
 	if err != nil {
+		return out, err
+	}
+	var mine []Own
+	for _, o := range own {
+		if o.Type == p.kind && o.Level == p.level && !used[o.Solution] {
+			mine = append(mine, o)
+		}
+	}
+	if len(mine) > 0 {
+		o := mine[choose(len(mine))]
+		b, err := json.Marshal(o.Sudoku)
+		out.Puzzle, out.Solution, out.Credit, out.Link = string(b), o.Solution, o.Credit, o.Link
 		return out, err
 	}
 	type candidate struct {

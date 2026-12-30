@@ -99,6 +99,15 @@ func newBoard(wide, high int, digits string, region func(int) int, cages []logic
 	return b
 }
 
+// Numbers are the ones that go in the grid.
+func (b *board) Numbers() []int {
+	out := make([]int, b.Wide)
+	for i := range out {
+		out[i] = i + 1
+	}
+	return out
+}
+
 func (b *board) at(i int) *boardCell { return &b.Rows[i/b.Wide][i%b.Wide] }
 
 // SVG draws the board for paper.
@@ -211,6 +220,14 @@ type logicView struct {
 	Tangle    *logic.Tangle // of an untangle
 	exampleOf *logic.Scene
 	example   string // its state
+}
+
+// CreditStart goes before whoever a puzzle is by, or what made it.
+func (v *logicView) CreditStart() string {
+	if v.Link == logic.TathamLink {
+		return "Made with"
+	}
+	return "Puzzle by"
 }
 
 // Script is the page's own script.
@@ -570,6 +587,9 @@ func (s *Server) playLogic(w http.ResponseWriter, r *http.Request) {
 		if n, ok := r.PostForm["notes"]; ok && notesRE.MatchString(n[0]) {
 			notes = n[0]
 		}
+		if i, err := strconv.Atoi(r.PostForm.Get("at")); do == "number" && err == nil && revealed {
+			notes = v.Board.clearNotes(notes, i, filled[i:i+1])
+		}
 		if at := r.PostForm.Get("at"); at != "" && !eink {
 			query.Set("at", at)
 		}
@@ -603,6 +623,19 @@ func (s *Server) playLogic(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, page+anchor, http.StatusSeeOther)
 }
 
+// clearNotes takes a number that was placed out of the notes of the squares
+// it sees, as numbers.js does when it is typed.
+func (b *board) clearNotes(notes string, placed int, digit string) string {
+	list, p := strings.Split(notes, ","), b.at(placed)
+	for i := range min(len(list), b.Wide*b.High) {
+		c := b.at(i)
+		if i != placed && (c.Row == p.Row || c.Col == p.Col || c.Region >= 0 && c.Region == p.Region) {
+			list[i] = strings.ReplaceAll(list[i], digit, "")
+		}
+	}
+	return strings.Join(list, ",")
+}
+
 // typed reads the numbers sent from a grid, and shows one if asked to.
 func (v *logicView) typed(f url.Values) (filled string, revealed bool) {
 	b := []byte(v.givens)
@@ -612,7 +645,7 @@ func (v *logicView) typed(f url.Values) (filled string, revealed bool) {
 		}
 	}
 	if f.Get("do") == "number" {
-		if i, err := strconv.Atoi(f.Get("at")); err == nil && i >= 0 && i < len(b) {
+		if i, err := strconv.Atoi(f.Get("at")); err == nil && i >= 0 && i < len(b) && v.givens[i] == '.' {
 			b[i], revealed = v.Solution[i], true
 		}
 	}

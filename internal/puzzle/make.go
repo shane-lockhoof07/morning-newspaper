@@ -49,6 +49,7 @@ type Maker struct {
 	Crosshare *Crosshare    // nil: the AI makes every puzzle
 	Hub       *modelhub.Hub // the AI's calls go through its queue; nil: straight to Ollama
 	Log       *slog.Logger
+	Sudoku    []logic.Own // the household's own, used before the shipped ones
 	// Model replaces the model from the settings (tests, samples).
 	Model func(kind, ref string) ai.Model
 	// RepairTime is how long one try at swapping words may take (10 s if 0).
@@ -68,7 +69,7 @@ func (m *Maker) Make(ctx context.Context, date time.Time) error {
 		return ErrOff
 	}
 	// The logic puzzles first: they're only picked from the stock.
-	return errors.Join(logic.Make(ctx, m.Store, date), m.crosswords(ctx, set, date))
+	return errors.Join(logic.Make(ctx, m.Store, date, m.Sudoku), m.crosswords(ctx, set, date))
 }
 
 // crosswords makes the mini and the daily, those the date doesn't have yet.
