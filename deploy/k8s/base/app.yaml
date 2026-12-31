@@ -66,6 +66,10 @@ spec:
             - name: PAPER_MODELHUB_TOKEN
               valueFrom:
                 secretKeyRef: { name: paper-secrets, key: modelhub_token, optional: true }
+            # Makes Go clean up before the pod's memory limit, below: two thirds
+            # of it, as pictures and sign-ins together come close. Last in the
+            # list, as overlays change entries by their place.
+            - { name: GOMEMLIMIT, value: 170MiB }
           volumeMounts:
             - { name: db, mountPath: /var/lib/paper }
             - { name: tmp, mountPath: /tmp }

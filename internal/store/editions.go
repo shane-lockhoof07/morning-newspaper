@@ -42,8 +42,9 @@ func (it DigestItem) Story() string {
 // since the cutoff, or as far back again as a source looks when it looks
 // back further (see Reach), newest first.
 func (s *Store) ItemsForEdition(ctx context.Context, userID string, since time.Time) ([]DigestItem, error) {
-	return s.digestItems(ctx, `WHERE s.user_id = ? AND s.enabled = 1 AND (i.fetched_at >= ? OR (`+reachSQL+` = ? AND i.fetched_at >= ?))`,
-		userID, since.UTC().Format(time.RFC3339Nano), ReachWeek, since.Add(-Reach(ReachWeek)).UTC().Format(time.RFC3339Nano))
+	// One bound for each source, so that its items are found by index.
+	return s.digestItems(ctx, `WHERE s.user_id = ? AND s.enabled = 1 AND i.fetched_at >= CASE WHEN `+reachSQL+` = ? THEN ? ELSE ? END`,
+		userID, ReachWeek, since.Add(-Reach(ReachWeek)).UTC().Format(time.RFC3339Nano), since.UTC().Format(time.RFC3339Nano))
 }
 
 // ItemsByIDs returns the user's items with these ids (in any source,

@@ -12,7 +12,7 @@ import (
 	"ai-newspaper/internal/db"
 )
 
-func newStore(t *testing.T, withKey bool) *Store {
+func newStore(t testing.TB, withKey bool) *Store {
 	t.Helper()
 	conn, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {

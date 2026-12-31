@@ -20,11 +20,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ai-newspaper/internal/auth"
 	"ai-newspaper/internal/collect"
 	"ai-newspaper/internal/edition"
+	"ai-newspaper/internal/gate"
 	"ai-newspaper/internal/google"
 	"ai-newspaper/internal/notify"
 	"ai-newspaper/internal/store"
@@ -39,12 +41,36 @@ var staticFS embed.FS
 // assetURL returns a static file's path with a stamp of its contents, so a
 // browser that keeps an old copy (the Nook's does) fetches each new release's.
 func assetURL(base, name string) string {
-	b, err := staticFS.ReadFile("static/" + name)
-	if err != nil {
-		return base + "/static/" + name
+	if stamp := staticStamps()[name]; stamp != "" {
+		return base + "/static/" + name + "?v=" + stamp
 	}
-	sum := sha256.Sum256(b)
-	return base + "/static/" + name + "?v=" + hex.EncodeToString(sum[:6])
+	return base + "/static/" + name
+}
+
+// staticStamps are the stamps of the static files' contents, by name.
+var staticStamps = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	files, _ := fs.ReadDir(staticFS, "static")
+	for _, f := range files {
+		if b, err := staticFS.ReadFile("static/" + f.Name()); err == nil {
+			sum := sha256.Sum256(b)
+			out[f.Name()] = hex.EncodeToString(sum[:6])
+		}
+	}
+	return out
+})
+
+// staticCaching is how long a browser may keep a static file: for good when
+// the address has the stamp of what is in it now, and a day without a stamp
+// (the icons). Another release's stamp gets this release's file, just now.
+func staticCaching(name, stamp string) string {
+	switch now := staticStamps()[name]; {
+	case now == "" || (stamp != "" && stamp != now):
+		return "no-store"
+	case stamp == "":
+		return "public, max-age=86400"
+	}
+	return "public, max-age=31536000, immutable"
 }
 
 type Server struct {
@@ -81,6 +107,8 @@ type Server struct {
 	pages       map[string]*template.Template
 	loginByIP   *auth.Window
 	loginByUser *auth.Window
+	grayFetches *gate.Gate // pictures being fetched to be made grey
+	decoding    *gate.Gate // pictures being decoded
 }
 
 // WaitForJobs blocks until background AI jobs finish.
@@ -133,6 +161,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.pages["print"] = printPage
 	s.pages["eink-puzzle"] = einkPuzzle
 	s.loginByIP = &auth.Window{Limit: 20, Span: 15 * time.Minute}
+	s.grayFetches, s.decoding = gate.New(3, 20*time.Second), gate.New(1, 20*time.Second)
 	s.loginByUser = &auth.Window{Limit: 8, Span: 15 * time.Minute}
 
 	mux := http.NewServeMux()
@@ -228,7 +257,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	// SameSite=Lax cookies this is the CSRF defence. Old browsers that send
 	// neither header are let through, and Lax still covers them.
 	var h http.Handler = http.NewCrossOriginProtection().Handler(mux)
-	return s.headers(h), nil
+	return s.headers(compress(h)), nil
 }
 
 func (s *Server) headers(next http.Handler) http.Handler {
@@ -241,8 +270,10 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		if !strings.HasPrefix(r.URL.Path, s.Base+"/static/") {
-			h.Set("Cache-Control", "no-store")
+		h.Set("Cache-Control", "no-store")
+		if name, ok := strings.CutPrefix(r.URL.Path, s.Base+"/static/"); ok {
+			h.Set("Cache-Control", staticCaching(name, r.URL.Query().Get("v")))
+			h.Set("Vary", "Accept-Encoding") // see compress
 		}
 		if r.Method == http.MethodPost {
 			limit := int64(64 << 10)
@@ -367,7 +398,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, "Something went wrong. It has been logged.", http.StatusInternalServerError)
 }
 
-// userError reports whether err is the user's to fix, and its message.
+// userError reports whether err is one to explain to the user (theirs to fix,
+// or the server is busy), and its message.
 func userError(err error) (string, bool) {
 	if errors.Is(err, store.ErrInvalid) {
 		return strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "), true
@@ -375,7 +407,19 @@ func userError(err error) (string, bool) {
 	if errors.Is(err, store.ErrNotFound) {
 		return "That item no longer exists.", true
 	}
+	if errors.Is(err, auth.ErrBusy) {
+		return "The server is busy with other sign-ins. Wait a few seconds and try again.", true
+	}
 	return "", false
+}
+
+// errorStatus is the HTTP status for an error userError explains.
+func errorStatus(w http.ResponseWriter, err error) int {
+	if errors.Is(err, auth.ErrBusy) {
+		w.Header().Set("Retry-After", "5")
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusBadRequest
 }
 
 // num formats a number from stored JSON (float64) without decimals; other

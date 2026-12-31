@@ -1,17 +1,14 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"image"
-	_ "image/gif" // decoders for the black-and-white pictures
-	"image/jpeg"
-	_ "image/png"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"ai-newspaper/internal/gate"
 )
 
 // maxImage caps a picture the paper passes on.
@@ -78,21 +75,18 @@ func (s *Server) articleImage(w http.ResponseWriter, r *http.Request) {
 // screen, portrait.
 const bwWidth = 600
 
-// maxPixels refuses pictures too big to decode safely on a small server.
-const maxPixels = 40_000_000
-
 // articleImageBW serves an article's picture in shades of grey, at most
 // bwWidth wide, as a small JPEG: for the e-reader page, whose old browsers
 // can't turn pictures grey or shrink them well themselves. Formats Go can't
 // read (WebP, AVIF) aren't asked for; a picture only offered in one is left
 // out.
 func (s *Server) articleImageBW(w http.ResponseWriter, r *http.Request) {
-	body, _, err := s.fetchImage(r.Context(), userFrom(r.Context()).ID, pathID(r), "image/jpeg,image/png,image/gif;q=0.8")
-	if err != nil {
-		s.noPicture(w, r)
+	out, err := s.grayArticle(r.Context(), userFrom(r.Context()).ID, pathID(r))
+	if errors.Is(err, gate.ErrBusy) {
+		w.Header().Set("Retry-After", "10")
+		http.Error(w, "busy with other pictures", http.StatusServiceUnavailable)
 		return
 	}
-	out, err := grayJPEG(body, bwWidth, 255)
 	if err != nil {
 		s.Log.Debug("black-and-white picture", "article", pathID(r), "err", err)
 		s.noPicture(w, r)
@@ -103,57 +97,21 @@ func (s *Server) articleImageBW(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
-func (s *Server) noPicture(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, "picture unavailable", http.StatusBadGateway)
+// grayArticle fetches an article's picture and makes it grey. A page asks for
+// all its pictures together, so only a few are held in memory at a time.
+func (s *Server) grayArticle(ctx context.Context, userID string, articleID int64) ([]byte, error) {
+	leave, err := s.grayFetches.Enter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	body, _, err := s.fetchImage(ctx, userID, articleID, "image/jpeg,image/png,image/gif;q=0.8")
+	if err != nil {
+		return nil, err
+	}
+	return s.grayPicture(ctx, body, bwWidth, 255)
 }
 
-// grayJPEG decodes a picture and returns it in shades of grey, scaled down
-// to at most maxWidth wide by averaging (never up), as a JPEG. paper is the
-// grey its white becomes (255 keeps white), so a picture without a frame
-// can sit on the page's own paper colour.
-func grayJPEG(data []byte, maxWidth int, paper uint8) ([]byte, error) {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxPixels {
-		return nil, errors.New("picture too big or empty")
-	}
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	b := src.Bounds()
-	sw, sh := b.Dx(), b.Dy()
-	dw, dh := sw, sh
-	if sw > maxWidth {
-		dw, dh = maxWidth, max(1, sh*maxWidth/sw)
-	}
-	// Sum each source pixel's luminance into the destination pixel it falls
-	// in, then divide: an area average, so fine detail doesn't shimmer.
-	sum := make([]uint32, dw*dh)
-	cnt := make([]uint32, dw*dh)
-	for y := 0; y < sh; y++ {
-		row := (y * dh / sh) * dw
-		for x := 0; x < sw; x++ {
-			r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA() // 16-bit, alpha-premultiplied
-			// ITU-R BT.601 luma, the weights image/color's Gray model uses;
-			// transparent parts show white, like the page.
-			l := ((19595*r+38470*g+7471*bl+1<<15)>>16 + 0xffff - a) >> 8
-			i := row + x*dw/sw
-			sum[i] += l
-			cnt[i]++
-		}
-	}
-	dst := image.NewGray(image.Rect(0, 0, dw, dh))
-	for i := range sum {
-		if cnt[i] > 0 {
-			dst.Pix[i] = uint8(sum[i] / cnt[i] * uint32(paper) / 255)
-		}
-	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 75}); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+func (s *Server) noPicture(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, "picture unavailable", http.StatusBadGateway)
 }

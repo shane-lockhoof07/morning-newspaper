@@ -63,7 +63,7 @@ func (s *Server) joinSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if msg, ok := userError(err); ok {
-		s.render(w, r, "join", http.StatusBadRequest, view{Title: "Join", Error: msg, Data: d})
+		s.render(w, r, "join", errorStatus(w, err), view{Title: "Join", Error: msg, Data: d})
 		return
 	}
 	if err != nil {

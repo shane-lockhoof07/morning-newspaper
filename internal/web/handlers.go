@@ -57,7 +57,7 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	// so two racing setup requests can't both get an empty server.
 	id, err := s.Store.CreateUser(r.Context(), f.Get("username"), f.Get("display_name"), f.Get("password"), true)
 	if msg, ok := userError(err); ok {
-		s.render(w, r, "setup", http.StatusBadRequest, view{Title: "Welcome", Error: msg, Data: keep})
+		s.render(w, r, "setup", errorStatus(w, err), view{Title: "Welcome", Error: msg, Data: keep})
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
@@ -81,22 +81,34 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.ToLower(strings.TrimSpace(r.PostForm.Get("username")))
 	ip := auth.ClientIP(r, s.Hops)
-	if s.loginByIP.RetryAfter(ip) > 0 || s.loginByUser.RetryAfter(username) > 0 {
+	// Counted now and taken back if it succeeds, so that attempts made all at
+	// once are counted too.
+	tooMany := !s.loginByIP.Take(ip)
+	if !tooMany && !s.loginByUser.Take(username) {
+		s.loginByIP.Undo(ip)
+		tooMany = true
+	}
+	if tooMany {
 		s.render(w, r, "login", http.StatusTooManyRequests, view{Title: "Sign in",
 			Error: "Too many attempts. Wait a few minutes and try again."})
 		return
 	}
 	id, ok, err := s.Store.Authenticate(r.Context(), username, r.PostForm.Get("password"))
 	if err != nil {
+		s.loginByIP.Undo(ip)
+		s.loginByUser.Undo(username)
+		if msg, ok := userError(err); ok {
+			s.render(w, r, "login", errorStatus(w, err), view{Title: "Sign in", Error: msg})
+			return
+		}
 		s.fail(w, r, err)
 		return
 	}
 	if !ok {
-		s.loginByIP.Hit(ip)
-		s.loginByUser.Hit(username)
 		s.render(w, r, "login", http.StatusUnauthorized, view{Title: "Sign in", Error: "Wrong username or password."})
 		return
 	}
+	s.loginByIP.Undo(ip)
 	s.loginByUser.Reset(username)
 	s.startSession(w, r, id, "/")
 }
@@ -343,7 +355,7 @@ func (s *Server) afterPost(w http.ResponseWriter, r *http.Request, tabID, notice
 		return
 	}
 	if msg, ok := userError(err); ok {
-		s.renderSettings(w, r, tabID, http.StatusBadRequest, msg, formValues(r))
+		s.renderSettings(w, r, tabID, errorStatus(w, err), msg, formValues(r))
 		return
 	}
 	s.fail(w, r, err)

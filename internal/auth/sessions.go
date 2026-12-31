@@ -170,6 +170,35 @@ func (w *Window) Hit(key string) {
 	w.hits[key] = append(w.prune(key, w.now()), w.now())
 }
 
+// Take records one event for key if that keeps it within its limit, and
+// says whether it did. Counting an attempt before its outcome is known keeps
+// attempts made at the same moment within the limit too.
+func (w *Window) Take(key string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.hits == nil {
+		w.hits = map[string][]time.Time{}
+	}
+	now := w.now()
+	hs := w.prune(key, now)
+	if len(hs) >= w.Limit {
+		return false
+	}
+	w.hits[key] = append(hs, now)
+	return true
+}
+
+// Undo takes back key's latest event: it turned out not to count.
+func (w *Window) Undo(key string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if hs := w.hits[key]; len(hs) > 1 {
+		w.hits[key] = hs[:len(hs)-1]
+	} else {
+		delete(w.hits, key)
+	}
+}
+
 // Reset clears key (a successful login clears its username's failures).
 func (w *Window) Reset(key string) {
 	w.mu.Lock()
