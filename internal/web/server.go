@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ai-newspaper/internal/auth"
@@ -40,12 +41,36 @@ var staticFS embed.FS
 // assetURL returns a static file's path with a stamp of its contents, so a
 // browser that keeps an old copy (the Nook's does) fetches each new release's.
 func assetURL(base, name string) string {
-	b, err := staticFS.ReadFile("static/" + name)
-	if err != nil {
-		return base + "/static/" + name
+	if stamp := staticStamps()[name]; stamp != "" {
+		return base + "/static/" + name + "?v=" + stamp
 	}
-	sum := sha256.Sum256(b)
-	return base + "/static/" + name + "?v=" + hex.EncodeToString(sum[:6])
+	return base + "/static/" + name
+}
+
+// staticStamps are the stamps of the static files' contents, by name.
+var staticStamps = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	files, _ := fs.ReadDir(staticFS, "static")
+	for _, f := range files {
+		if b, err := staticFS.ReadFile("static/" + f.Name()); err == nil {
+			sum := sha256.Sum256(b)
+			out[f.Name()] = hex.EncodeToString(sum[:6])
+		}
+	}
+	return out
+})
+
+// staticCaching is how long a browser may keep a static file: for good when
+// the address has the stamp of what is in it now, and a day without a stamp
+// (the icons). Another release's stamp gets this release's file, just now.
+func staticCaching(name, stamp string) string {
+	switch now := staticStamps()[name]; {
+	case now == "" || (stamp != "" && stamp != now):
+		return "no-store"
+	case stamp == "":
+		return "public, max-age=86400"
+	}
+	return "public, max-age=31536000, immutable"
 }
 
 type Server struct {
@@ -232,7 +257,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	// SameSite=Lax cookies this is the CSRF defence. Old browsers that send
 	// neither header are let through, and Lax still covers them.
 	var h http.Handler = http.NewCrossOriginProtection().Handler(mux)
-	return s.headers(h), nil
+	return s.headers(compress(h)), nil
 }
 
 func (s *Server) headers(next http.Handler) http.Handler {
@@ -245,8 +270,10 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		if !strings.HasPrefix(r.URL.Path, s.Base+"/static/") {
-			h.Set("Cache-Control", "no-store")
+		h.Set("Cache-Control", "no-store")
+		if name, ok := strings.CutPrefix(r.URL.Path, s.Base+"/static/"); ok {
+			h.Set("Cache-Control", staticCaching(name, r.URL.Query().Get("v")))
+			h.Set("Vary", "Accept-Encoding") // see compress
 		}
 		if r.Method == http.MethodPost {
 			limit := int64(64 << 10)
